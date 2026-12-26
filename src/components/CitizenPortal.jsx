@@ -514,23 +514,35 @@ export default function CitizenPortal({
   const arrearsCount = bills.filter((b) => b.status === 'tunggakan').length;
 
   const tabs = [
-    { id: 'keluarga', label: 'Data Keluarga Saya', icon: Home },
-    { id: 'ipl', label: 'Iuran IPL Saya', icon: Wallet, count: unpaidBills.length },
-    { id: 'surat', label: 'Pengajuan Surat', icon: FileText },
-    { id: 'lapor', label: 'Lapor Tamu & Aspirasi', icon: MessageSquareWarning },
+    { id: 'keluarga', label: 'Data Keluarga', subtitle: 'Rumah & Anggota KK', icon: Home },
+    {
+      id: 'ipl',
+      label: 'Iuran IPL Saya',
+      subtitle: 'Tagihan & Bukti Bayar',
+      icon: Wallet,
+      count: unpaidBills.length,
+    },
+    { id: 'surat', label: 'Pengajuan Surat', subtitle: 'Pengantar & Izin', icon: FileText },
+    {
+      id: 'lapor',
+      label: 'Lapor & Aspirasi',
+      subtitle: 'Tamu, Warga Baru & Saran',
+      icon: MessageSquareWarning,
+    },
   ];
 
   return (
     <div className="space-y-6 pb-12">
       {/* Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-emerald-700 to-teal-700 p-6 text-white shadow-md sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-800 to-teal-800 p-6 text-white shadow-lg sm:p-8">
+        <div className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-teal-400/20 blur-3xl" />
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-50">
-              <Lock className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-50 backdrop-blur-sm">
+              <Lock className="h-3.5 w-3.5 text-emerald-200" />
               <span>Area Pribadi & Terenkripsi • Hanya Anda & Pengurus RT</span>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+            <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
               Halo, {profile?.full_name || user.email}
             </h1>
             <p className="mt-1 text-sm text-emerald-100">
@@ -540,7 +552,7 @@ export default function CitizenPortal({
             </p>
           </div>
           {profile?.is_verified ? (
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3.5 py-2 text-xs font-bold text-white">
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/15 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-sm">
               <CheckCircle2 className="h-4 w-4 text-emerald-200" />
               Akun Warga Terverifikasi
             </span>
@@ -553,36 +565,55 @@ export default function CitizenPortal({
         </div>
       </div>
 
-      {/* Sub-navigation */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = subTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                active
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{t.label}</span>
-              {t.count > 0 && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
-                    active ? 'bg-white text-emerald-700' : 'bg-rose-100 text-rose-700'
+      {/* Symmetrical 4-Column Card Navigation */}
+      <div className="rounded-2xl border border-emerald-100 bg-white p-2 shadow-sm">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-3 text-left transition-all duration-200 ${
+                  active
+                    ? 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md shadow-emerald-900/15'
+                    : 'bg-slate-50/70 text-slate-700 hover:bg-emerald-50/80 hover:text-emerald-900'
+                }`}
+              >
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-emerald-700 shadow-2xs ring-1 ring-emerald-100 group-hover:bg-emerald-600 group-hover:text-white'
                   }`}
                 >
-                  {t.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  <Icon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-extrabold sm:text-sm">{t.label}</p>
+                  <p
+                    className={`truncate text-[10px] font-medium ${
+                      active ? 'text-emerald-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {t.subtitle}
+                  </p>
+                </div>
+                {t.count > 0 && (
+                  <span
+                    className={`absolute right-2 top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
+                      active ? 'bg-amber-300 text-emerald-950' : 'bg-rose-500 text-white'
+                    }`}
+                  >
+                    {t.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading && (

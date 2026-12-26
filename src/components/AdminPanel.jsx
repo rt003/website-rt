@@ -346,16 +346,29 @@ export default function AdminPanel({
     billStatusFilter === 'all' ? true : b.status === billStatusFilter
   );
 
-  // Build visible admin tabs strictly per role
-  const tabs = [{ id: 'ringkasan', label: 'Ringkasan & Kewenangan', icon: LayoutDashboard }];
+  // Build visible admin tabs strictly per role (with crisp labels & subtitles for balanced grid)
+  const tabs = [
+    {
+      id: 'ringkasan',
+      label: 'Ringkasan',
+      subtitle: 'Kewenangan & Profil',
+      icon: LayoutDashboard,
+    },
+  ];
 
   if (perms.canManageAnnouncements) {
-    tabs.push({ id: 'pengumuman', label: 'Pengumuman & Agenda', icon: Megaphone });
+    tabs.push({
+      id: 'pengumuman',
+      label: 'Pengumuman',
+      subtitle: 'Berita & Agenda',
+      icon: Megaphone,
+    });
   }
   if (perms.canViewCashLedger) {
     tabs.push({
       id: 'kas',
-      label: perms.canManageCashLedger ? 'Buku Kas RT' : 'Pantau Kas RT',
+      label: perms.canManageCashLedger ? 'Buku Kas RT' : 'Pantau Kas',
+      subtitle: 'Tunai & Bank/QRIS',
       icon: Wallet,
       readOnly: !perms.canManageCashLedger,
     });
@@ -363,14 +376,16 @@ export default function AdminPanel({
   if (perms.canViewHouseholds) {
     tabs.push({
       id: 'warga',
-      label: perms.canManageAccounts ? 'Warga & Jabatan' : 'Unit Rumah & Tarif',
+      label: perms.canManageAccounts ? 'Warga & KK' : 'Unit Rumah',
+      subtitle: perms.canManageAccounts ? 'Data KK & Jabatan' : 'Daftar & Tarif IPL',
       icon: Users,
     });
   }
   if (perms.canViewIplBills) {
     tabs.push({
       id: 'ipl',
-      label: perms.canManageIplBills ? 'Tagihan & Verifikasi IPL' : 'Pantau Status IPL',
+      label: perms.canManageIplBills ? 'Tagihan IPL' : 'Pantau IPL',
+      subtitle: 'Verifikasi Iuran',
       icon: Receipt,
       badge: perms.canManageIplBills ? pendingBills : 0,
       readOnly: !perms.canManageIplBills,
@@ -379,32 +394,48 @@ export default function AdminPanel({
   if (perms.canManageLetters || perms.canManageActivityReports) {
     tabs.push({
       id: 'layanan',
-      label: perms.canManageLetters ? 'Surat & Laporan Warga' : 'Aspirasi & Kegiatan',
+      label: perms.canManageLetters ? 'Surat & Lapor' : 'Aspirasi',
+      subtitle: perms.canManageLetters ? 'Layanan Warga' : 'Kegiatan & Saran',
       icon: FileCheck2,
       badge: (perms.canManageLetters ? pendingLetters : 0) + newReports,
     });
   }
 
+  const gridColsClass =
+    tabs.length >= 6
+      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+      : tabs.length === 5
+      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+      : tabs.length === 4
+      ? 'grid-cols-2 lg:grid-cols-4'
+      : tabs.length === 3
+      ? 'grid-cols-1 sm:grid-cols-3'
+      : 'grid-cols-2';
+
   return (
     <div className="space-y-6 pb-12">
       {/* Header Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-teal-800 to-emerald-800 p-6 text-white shadow-md sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-teal-800 to-emerald-900 p-6 text-white shadow-lg sm:p-8">
+        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-teal-400/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-12 h-56 w-56 rounded-full bg-emerald-300/15 blur-3xl" />
+
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-teal-50">
-                <ShieldCheck className="h-3.5 w-3.5" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-teal-50 backdrop-blur-sm">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-200" />
                 <span>Panel Pengurus RT 003 / RW 06</span>
               </span>
               <span className="rounded-full bg-emerald-400/20 px-3 py-1 text-xs font-extrabold text-emerald-100 ring-1 ring-emerald-300/40">
                 Jabatan: {roleMeta.label}
               </span>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+            <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
               Dasbor {roleMeta.label}
             </h1>
-            <p className="mt-1 text-xs leading-relaxed text-teal-100 sm:text-sm">
-              Masuk sebagai <strong>{profile?.full_name}</strong> — {roleMeta.scope}
+            <p className="mt-1 text-xs leading-relaxed text-teal-100/95 sm:text-sm">
+              Masuk sebagai <strong className="text-white">{profile?.full_name}</strong> —{' '}
+              {roleMeta.scope}
             </p>
           </div>
           <button
@@ -413,7 +444,7 @@ export default function AdminPanel({
               loadAdminData();
               onRefreshPublic?.();
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/25"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/20"
           >
             <RefreshCw className="h-4 w-4" />
             Muat Ulang Data
@@ -421,42 +452,67 @@ export default function AdminPanel({
         </div>
       </div>
 
-      {/* Admin Sub-tabs */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = subTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition sm:text-sm ${
-                active
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-teal-50 hover:text-teal-800'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{t.label}</span>
-              {t.readOnly && (
-                <Eye
-                  className={`h-3.5 w-3.5 ${active ? 'text-teal-200' : 'text-slate-400'}`}
-                  title="Mode Pantau Saja"
-                />
-              )}
-              {t.badge > 0 && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
-                    active ? 'bg-white text-teal-800' : 'bg-amber-100 text-amber-800'
+      {/* Sleek Symmetrical Dashboard Card Navigation */}
+      <div className="rounded-2xl border border-emerald-100 bg-white p-2 shadow-sm">
+        <div className={`grid gap-2 ${gridColsClass}`}>
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-3 text-left transition-all duration-200 ${
+                  active
+                    ? 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md shadow-emerald-900/15'
+                    : 'bg-slate-50/70 text-slate-700 hover:bg-emerald-50/80 hover:text-emerald-900'
+                }`}
+              >
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-emerald-700 shadow-2xs ring-1 ring-emerald-100 group-hover:bg-emerald-600 group-hover:text-white'
                   }`}
                 >
-                  {t.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  <Icon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <p className="truncate text-xs font-extrabold sm:text-[13px]">{t.label}</p>
+                    {t.readOnly && (
+                      <Eye
+                        className={`h-3 w-3 shrink-0 ${
+                          active ? 'text-teal-200' : 'text-slate-400'
+                        }`}
+                        title="Mode Pantau Saja"
+                      />
+                    )}
+                  </div>
+                  <p
+                    className={`truncate text-[10px] font-medium ${
+                      active ? 'text-emerald-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {t.subtitle}
+                  </p>
+                </div>
+                {t.badge > 0 && (
+                  <span
+                    className={`absolute right-2 top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold shadow-xs ${
+                      active
+                        ? 'bg-amber-300 text-emerald-950'
+                        : 'bg-amber-500 text-white'
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading && (

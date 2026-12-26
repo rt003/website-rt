@@ -765,20 +765,29 @@ export default function ResidentsManager({
 
   return (
     <div className="space-y-6">
-      {/* Sub-pills inside Warga & Jabatan */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+      {/* Segmented Sub-navigation Bar inside Warga & Jabatan */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/90 p-1">
           <button
             type="button"
             onClick={() => setInnerTab('rumah')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
               innerTab === 'rumah'
-                ? 'bg-emerald-700 text-white shadow-sm'
-                : 'border border-slate-200 bg-white text-slate-600 hover:bg-emerald-50'
+                ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100'
+                : 'text-slate-600 hover:text-emerald-800'
             }`}
           >
-            <Home className="h-4 w-4" />
-            Unit Rumah & Data KK ({households.length})
+            <Home className="h-3.5 w-3.5" />
+            <span>Unit Rumah & KK</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                innerTab === 'rumah'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-slate-200/80 text-slate-600'
+              }`}
+            >
+              {households.length}
+            </span>
           </button>
 
           {perms.canManageHouseholds && (
@@ -786,27 +795,27 @@ export default function ResidentsManager({
               <button
                 type="button"
                 onClick={() => setInnerTab('impor')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                   innerTab === 'impor'
-                    ? 'bg-emerald-700 text-white shadow-sm'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-emerald-50'
+                    ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100'
+                    : 'text-slate-600 hover:text-emerald-800'
                 }`}
               >
-                <FileSpreadsheet className="h-4 w-4" />
-                Impor Excel KK (CSV)
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>Impor Excel KK</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setInnerTab('mutasi')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                   innerTab === 'mutasi'
-                    ? 'bg-emerald-700 text-white shadow-sm'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-emerald-50'
+                    ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100'
+                    : 'text-slate-600 hover:text-emerald-800'
                 }`}
               >
-                <RefreshCw className="h-4 w-4" />
-                Mutasi & Rekap Kelurahan
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Mutasi & Rekap</span>
               </button>
             </>
           )}
@@ -815,14 +824,23 @@ export default function ResidentsManager({
             <button
               type="button"
               onClick={() => setInnerTab('akun')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                 innerTab === 'akun'
-                  ? 'bg-emerald-700 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-emerald-50'
+                  ? 'bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100'
+                  : 'text-slate-600 hover:text-emerald-800'
               }`}
             >
-              <ShieldCheck className="h-4 w-4" />
-              Akun Login & Jabatan ({profiles.length})
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Akun & Jabatan</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                  innerTab === 'akun'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-200/80 text-slate-600'
+                }`}
+              >
+                {profiles.length}
+              </span>
             </button>
           )}
         </div>
@@ -831,7 +849,7 @@ export default function ResidentsManager({
           <button
             type="button"
             onClick={openAddHouse}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-800"
           >
             <Plus className="h-4 w-4" />
             Tambah Unit Rumah / KK

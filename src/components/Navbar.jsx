@@ -12,6 +12,7 @@ import {
   X,
   UserCheck,
 } from 'lucide-react';
+import { getRoleMeta, isPengurusRole } from '../utils/roles';
 
 export default function Navbar({
   activeTab,
@@ -22,7 +23,8 @@ export default function Navbar({
   onSignOut,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const isPengurus = profile?.role === 'pengurus';
+  const isPengurus = isPengurusRole(profile?.role);
+  const roleMeta = getRoleMeta(profile?.role);
 
   const navItems = [
     { id: 'beranda', label: 'Beranda', icon: Building2 },
@@ -101,7 +103,7 @@ export default function Navbar({
                     {profile?.full_name || user.email}
                   </p>
                   <p className="text-[11px] font-semibold text-emerald-700">
-                    {isPengurus ? 'Pengurus RT' : 'Akun Warga'}
+                    {roleMeta.label}
                   </p>
                 </div>
               </div>
@@ -170,7 +172,7 @@ export default function Navbar({
                     {profile?.full_name || user.email}
                   </p>
                   <p className="text-xs font-semibold text-emerald-700">
-                    {isPengurus ? 'Pengurus RT' : 'Akun Warga'}
+                    {roleMeta.label}
                   </p>
                 </div>
                 <button

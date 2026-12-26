@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertCircle, MapPin, Phone, ShieldCheck } from 'lucide-react';
 import { supabase } from './lib/supabase';
+import { isPengurusRole } from './utils/roles';
 import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
 import PublicHome from './components/PublicHome';
@@ -62,7 +63,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const canViewCash = Boolean(profile?.is_verified || profile?.role === 'pengurus');
+  const canViewCash = Boolean(profile?.is_verified || isPengurusRole(profile?.role));
 
   const fetchPublicData = useCallback(async () => {
     setPublicLoading(true);

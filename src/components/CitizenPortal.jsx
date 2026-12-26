@@ -28,6 +28,16 @@ import {
   formatPeriodMonth,
   formatRupiah,
 } from '../utils/format';
+import {
+  BLOOD_TYPES,
+  CITIZENSHIPS,
+  EDUCATIONS,
+  FAMILY_RELATIONS,
+  IPL_PAYER_LABELS,
+  MARITAL_STATUSES,
+  RELIGIONS,
+  maskNik,
+} from '../utils/residents';
 
 export default function CitizenPortal({
   user,
@@ -41,8 +51,10 @@ export default function CitizenPortal({
   const [loading, setLoading] = useState(false);
 
   const [household, setHousehold] = useState(null);
+  const [ownedRentals, setOwnedRentals] = useState([]);
   const [members, setMembers] = useState([]);
   const [bills, setBills] = useState([]);
+  const [rentalBills, setRentalBills] = useState([]);
   const [letters, setLetters] = useState([]);
   const [reports, setReports] = useState([]);
 
@@ -51,6 +63,7 @@ export default function CitizenPortal({
   const [houseForm, setHouseForm] = useState({
     street_name: 'Jl. Gitar',
     block_number: '',
+    kk_number: '',
     head_of_family: '',
     occupancy_status: 'tetap',
     family_member_count: 1,
@@ -61,10 +74,17 @@ export default function CitizenPortal({
 
   const [memberForm, setMemberForm] = useState({
     full_name: '',
+    nik: '',
     relation: 'Istri',
     gender: 'P',
-    birth_year: '',
-    nik_last4: '',
+    birth_place: '',
+    birth_date: '',
+    religion: 'Islam',
+    education: 'SLTA/Sederajat',
+    occupation: '',
+    blood_type: 'Tidak Tahu',
+    marital_status: 'Kawin',
+    citizenship: 'WNI',
   });
 
   const [confirmingBill, setConfirmingBill] = useState(null);
@@ -123,6 +143,7 @@ export default function CitizenPortal({
         setHouseForm({
           street_name: h.street_name || 'Jl. Gitar',
           block_number: h.block_number || '',
+          kk_number: h.kk_number || '',
           head_of_family: h.head_of_family || '',
           occupancy_status: h.occupancy_status || 'tetap',
           family_member_count: h.family_member_count || 1,
@@ -131,7 +152,7 @@ export default function CitizenPortal({
           notes: h.notes || '',
         });
 
-        const [memRes, billRes] = await Promise.all([
+        const [memRes, billRes, rentalsRes] = await Promise.all([
           supabase
             .from('family_members')
             .select('*')
@@ -142,13 +163,33 @@ export default function CitizenPortal({
             .select('*')
             .eq('household_id', h.id)
             .order('period_month', { ascending: false }),
+          supabase
+            .from('households')
+            .select('id, house_code, head_of_family, monthly_ipl_tariff, ipl_payer')
+            .eq('owner_household_id', h.id),
         ]);
 
         setMembers(memRes.data || []);
         setBills(billRes.data || []);
+        const rentals = rentalsRes.data || [];
+        setOwnedRentals(rentals);
+
+        if (rentals.length > 0) {
+          const rentalIds = rentals.map((r) => r.id);
+          const { data: rBills } = await supabase
+            .from('ipl_bills')
+            .select('*, households(house_code, head_of_family)')
+            .in('household_id', rentalIds)
+            .order('period_month', { ascending: false });
+          setRentalBills(rBills || []);
+        } else {
+          setRentalBills([]);
+        }
       } else {
         setMembers([]);
         setBills([]);
+        setOwnedRentals([]);
+        setRentalBills([]);
         setHouseForm((prev) => ({
           ...prev,
           head_of_family: profile?.full_name || '',
@@ -238,6 +279,7 @@ export default function CitizenPortal({
             house_code: code,
             street_name: houseForm.street_name.trim(),
             block_number: houseForm.block_number.trim(),
+            kk_number: houseForm.kk_number.replace(/\D/g, '') || null,
             head_of_family: houseForm.head_of_family.trim(),
             occupancy_status: houseForm.occupancy_status,
             family_member_count: Number(houseForm.family_member_count) || 1,
@@ -254,6 +296,7 @@ export default function CitizenPortal({
           house_code: code,
           street_name: houseForm.street_name.trim(),
           block_number: houseForm.block_number.trim(),
+          kk_number: houseForm.kk_number.replace(/\D/g, '') || null,
           head_of_family: houseForm.head_of_family.trim(),
           occupancy_status: houseForm.occupancy_status,
           monthly_ipl_tariff: defaultTariffForOccupancy(houseForm.occupancy_status),
@@ -273,32 +316,50 @@ export default function CitizenPortal({
     }
   };
 
-  // Add Family Member
+  // Add Family Member (Full KK Fields)
   const handleAddMember = async (e) => {
     e.preventDefault();
     if (!household) return;
     try {
       if (!memberForm.full_name.trim()) throw new Error('Nama anggota keluarga wajib diisi.');
+      const cleanNik = memberForm.nik.replace(/\D/g, '');
+      if (cleanNik && cleanNik.length !== 16) {
+        throw new Error('NIK harus tepat 16 digit angka.');
+      }
       const { error } = await supabase.from('family_members').insert({
         household_id: household.id,
         full_name: memberForm.full_name.trim(),
+        nik: cleanNik || null,
         relation: memberForm.relation,
         gender: memberForm.gender,
-        birth_year: memberForm.birth_year ? Number(memberForm.birth_year) : null,
-        nik_last4: memberForm.nik_last4.trim().slice(-4) || null,
+        birth_place: memberForm.birth_place.trim() || null,
+        birth_date: memberForm.birth_date || null,
+        religion: memberForm.religion,
+        education: memberForm.education,
+        occupation: memberForm.occupation.trim() || null,
+        blood_type: memberForm.blood_type,
+        marital_status: memberForm.marital_status,
+        citizenship: memberForm.citizenship,
       });
       if (error) throw error;
       setMemberForm({
         full_name: '',
+        nik: '',
         relation: 'Anak',
         gender: 'L',
-        birth_year: '',
-        nik_last4: '',
+        birth_place: '',
+        birth_date: '',
+        religion: 'Islam',
+        education: 'SLTA/Sederajat',
+        occupation: '',
+        blood_type: 'Tidak Tahu',
+        marital_status: 'Belum Kawin',
+        citizenship: 'WNI',
       });
-      onNotify?.('Anggota keluarga berhasil ditambahkan.', 'success');
+      onNotify?.('Anggota KK berhasil ditambahkan.', 'success');
       await loadPrivateData();
     } catch (err) {
-      onNotify?.(err.message || 'Gagal menambah anggota keluarga.', 'error');
+      onNotify?.(err.message || 'Gagal menambah anggota KK.', 'error');
     }
   };
 
@@ -523,7 +584,21 @@ export default function CitizenPortal({
                 <div className="rounded-xl bg-slate-50 p-3">
                   <dt className="text-xs font-semibold text-slate-500">Kepala Keluarga</dt>
                   <dd className="font-bold text-slate-900">{household.head_of_family}</dd>
+                  {household.kk_number && (
+                    <dd className="mt-0.5 font-mono text-xs text-slate-500">
+                      No. KK: {household.kk_number}
+                    </dd>
+                  )}
                 </div>
+                {household.occupancy_status === 'tidak_tetap' && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
+                    <p className="font-bold">Info Rumah Kontrakan</p>
+                    <p className="mt-0.5">
+                      Pemilik: <strong>{household.owner_name || '-'}</strong> • Penanggung IPL:{' '}
+                      <strong>{IPL_PAYER_LABELS[household.ipl_payer] || 'Penghuni'}</strong>
+                    </p>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl bg-slate-50 p-3">
                     <dt className="text-xs font-semibold text-slate-500">Status Hunian</dt>
@@ -592,19 +667,39 @@ export default function CitizenPortal({
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Nama Kepala Keluarga *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={houseForm.head_of_family}
-                    onChange={(e) =>
-                      setHouseForm({ ...houseForm, head_of_family: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nama Kepala Keluarga *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={houseForm.head_of_family}
+                      onChange={(e) =>
+                        setHouseForm({ ...houseForm, head_of_family: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nomor KK (16 Digit)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={houseForm.kk_number}
+                      onChange={(e) =>
+                        setHouseForm({
+                          ...houseForm,
+                          kk_number: e.target.value.replace(/\D/g, ''),
+                        })
+                      }
+                      placeholder="367105..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -723,64 +818,144 @@ export default function CitizenPortal({
                     onChange={(e) =>
                       setMemberForm({ ...memberForm, full_name: e.target.value })
                     }
-                    placeholder="Nama Lengkap Anggota"
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-4"
+                    placeholder="Nama Lengkap sesuai KK *"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-6"
+                  />
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={memberForm.nik}
+                    onChange={(e) =>
+                      setMemberForm({
+                        ...memberForm,
+                        nik: e.target.value.replace(/\D/g, ''),
+                      })
+                    }
+                    placeholder="NIK 16 digit (untuk aktivasi akun)"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs sm:col-span-6"
                   />
                   <select
                     value={memberForm.relation}
                     onChange={(e) =>
                       setMemberForm({ ...memberForm, relation: e.target.value })
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
                   >
-                    <option>Kepala Keluarga</option>
-                    <option>Istri</option>
-                    <option>Suami</option>
-                    <option>Anak</option>
-                    <option>Orang Tua</option>
-                    <option>Kerabat / Lainnya</option>
+                    {FAMILY_RELATIONS.map((rel) => (
+                      <option key={rel} value={rel}>
+                        {rel}
+                      </option>
+                    ))}
                   </select>
                   <select
                     value={memberForm.gender}
                     onChange={(e) =>
                       setMemberForm({ ...memberForm, gender: e.target.value })
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
                   >
                     <option value="L">Laki-laki</option>
                     <option value="P">Perempuan</option>
                   </select>
                   <input
-                    type="number"
-                    min={1920}
-                    max={2030}
-                    value={memberForm.birth_year}
+                    type="text"
+                    value={memberForm.birth_place}
                     onChange={(e) =>
-                      setMemberForm({ ...memberForm, birth_year: e.target.value })
+                      setMemberForm({ ...memberForm, birth_place: e.target.value })
                     }
-                    placeholder="Thn Lahir"
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
+                    placeholder="Tempat Lahir"
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-5"
                   />
-                  <div className="flex items-center gap-2 sm:col-span-12">
-                    <input
-                      type="text"
-                      maxLength={4}
-                      value={memberForm.nik_last4}
-                      onChange={(e) =>
-                        setMemberForm({
-                          ...memberForm,
-                          nik_last4: e.target.value.replace(/\D/g, ''),
-                        })
-                      }
-                      placeholder="4 digit terakhir NIK (opsional, demi privasi)"
-                      className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                    />
+                  <input
+                    type="date"
+                    value={memberForm.birth_date}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, birth_date: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
+                    title="Tanggal Lahir"
+                  />
+                  <select
+                    value={memberForm.religion}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, religion: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
+                  >
+                    {RELIGIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={memberForm.marital_status}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, marital_status: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
+                  >
+                    {MARITAL_STATUSES.map((ms) => (
+                      <option key={ms} value={ms}>
+                        {ms}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={memberForm.education}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, education: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
+                  >
+                    {EDUCATIONS.map((ed) => (
+                      <option key={ed} value={ed}>
+                        {ed}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={memberForm.occupation}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, occupation: e.target.value })
+                    }
+                    placeholder="Jenis Pekerjaan"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-4"
+                  />
+                  <select
+                    value={memberForm.blood_type}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, blood_type: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs sm:col-span-2"
+                  >
+                    {BLOOD_TYPES.map((bt) => (
+                      <option key={bt} value={bt}>
+                        Gol. {bt}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={memberForm.citizenship}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, citizenship: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs sm:col-span-2"
+                  >
+                    {CITIZENSHIPS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex justify-end sm:col-span-12">
                     <button
                       type="submit"
                       className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                     >
                       <Plus className="h-4 w-4" />
-                      Tambah
+                      Tambah Anggota KK
                     </button>
                   </div>
                 </form>
@@ -794,14 +969,25 @@ export default function CitizenPortal({
                     members.map((m) => (
                       <div
                         key={m.id}
-                        className="flex items-center justify-between gap-3 py-3"
+                        className="flex items-start justify-between gap-3 py-3"
                       >
                         <div>
-                          <p className="text-sm font-bold text-slate-900">{m.full_name}</p>
+                          <p className="text-sm font-bold text-slate-900">
+                            {m.full_name}{' '}
+                            <span className="text-xs font-semibold text-emerald-700">
+                              ({m.relation})
+                            </span>
+                          </p>
                           <p className="text-xs text-slate-500">
-                            {m.relation} • {m.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
-                            {m.birth_year ? ` • Lahir ${m.birth_year}` : ''}
-                            {m.nik_last4 ? ` • NIK ••••${m.nik_last4}` : ''}
+                            NIK: <span className="font-mono">{m.nik ? maskNik(m.nik) : '-'}</span>{' '}
+                            • {m.gender === 'L' ? 'Laki-laki' : 'Perempuan'} •{' '}
+                            {m.birth_place || '-'},{' '}
+                            {m.birth_date ? formatDate(m.birth_date) : m.birth_year || '-'}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {m.religion || '-'} • {m.marital_status || '-'} •{' '}
+                            {m.education || '-'} • {m.occupation || '-'} • Gol.{' '}
+                            {m.blood_type || '-'} • {m.citizenship || 'WNI'}
                           </p>
                         </div>
                         <button
@@ -819,6 +1005,86 @@ export default function CitizenPortal({
               </>
             )}
           </div>
+
+          {/* Owned Rental Units IPL Section (for RT 003 landlords) */}
+          {ownedRentals.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm">
+              <h3 className="text-base font-extrabold text-slate-900">
+                Pantau Tagihan IPL Unit Kontrakan Milik Anda ({ownedRentals.length} unit)
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Unit milik Anda di RT 003:{' '}
+                {ownedRentals
+                  .map(
+                    (r) =>
+                      `${r.house_code} (Penanggung: ${IPL_PAYER_LABELS[r.ipl_payer] || 'Penghuni'})`
+                  )
+                  .join(', ')}
+                . Data KK pribadi pengontrak tetap dijaga kerahasiaannya.
+              </p>
+
+              {rentalBills.length === 0 ? (
+                <p className="mt-4 text-xs text-slate-400">
+                  Belum ada tagihan IPL yang diterbitkan untuk unit kontrakan Anda.
+                </p>
+              ) : (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-amber-50/60 uppercase text-slate-600">
+                        <th className="px-3 py-2.5">Unit</th>
+                        <th className="px-3 py-2.5">Periode</th>
+                        <th className="px-3 py-2.5">Nominal</th>
+                        <th className="px-3 py-2.5">Status</th>
+                        <th className="px-3 py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {rentalBills.map((rb) => {
+                        const meta =
+                          IPL_STATUS_META[rb.status] || IPL_STATUS_META.belum_bayar;
+                        return (
+                          <tr key={rb.id}>
+                            <td className="px-3 py-2.5 font-bold text-slate-900">
+                              {rb.households?.house_code}
+                            </td>
+                            <td className="px-3 py-2.5 font-semibold">
+                              {formatPeriodMonth(rb.period_month)}
+                            </td>
+                            <td className="px-3 py-2.5 font-bold">
+                              {formatRupiah(rb.amount)}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <span
+                                className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${meta.badge}`}
+                              >
+                                {meta.label}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right">
+                              {rb.status === 'belum_bayar' || rb.status === 'tunggakan' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmingBill(rb)}
+                                  className="rounded-lg bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-700"
+                                >
+                                  Konfirmasi Bayar
+                                </button>
+                              ) : (
+                                <span className="font-semibold text-emerald-700">
+                                  {meta.label}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -940,6 +1206,86 @@ export default function CitizenPortal({
               </div>
             )}
           </div>
+
+          {/* Owned Rental Units IPL Section (for RT 003 landlords) */}
+          {ownedRentals.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm">
+              <h3 className="text-base font-extrabold text-slate-900">
+                Pantau Tagihan IPL Unit Kontrakan Milik Anda ({ownedRentals.length} unit)
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Unit milik Anda di RT 003:{' '}
+                {ownedRentals
+                  .map(
+                    (r) =>
+                      `${r.house_code} (Penanggung: ${IPL_PAYER_LABELS[r.ipl_payer] || 'Penghuni'})`
+                  )
+                  .join(', ')}
+                . Data KK pribadi pengontrak tetap dijaga kerahasiaannya.
+              </p>
+
+              {rentalBills.length === 0 ? (
+                <p className="mt-4 text-xs text-slate-400">
+                  Belum ada tagihan IPL yang diterbitkan untuk unit kontrakan Anda.
+                </p>
+              ) : (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-amber-50/60 uppercase text-slate-600">
+                        <th className="px-3 py-2.5">Unit</th>
+                        <th className="px-3 py-2.5">Periode</th>
+                        <th className="px-3 py-2.5">Nominal</th>
+                        <th className="px-3 py-2.5">Status</th>
+                        <th className="px-3 py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {rentalBills.map((rb) => {
+                        const meta =
+                          IPL_STATUS_META[rb.status] || IPL_STATUS_META.belum_bayar;
+                        return (
+                          <tr key={rb.id}>
+                            <td className="px-3 py-2.5 font-bold text-slate-900">
+                              {rb.households?.house_code}
+                            </td>
+                            <td className="px-3 py-2.5 font-semibold">
+                              {formatPeriodMonth(rb.period_month)}
+                            </td>
+                            <td className="px-3 py-2.5 font-bold">
+                              {formatRupiah(rb.amount)}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <span
+                                className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${meta.badge}`}
+                              >
+                                {meta.label}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right">
+                              {rb.status === 'belum_bayar' || rb.status === 'tunggakan' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmingBill(rb)}
+                                  className="rounded-lg bg-emerald-600 px-3 py-1 font-bold text-white hover:bg-emerald-700"
+                                >
+                                  Konfirmasi Bayar
+                                </button>
+                              ) : (
+                                <span className="font-semibold text-emerald-700">
+                                  {meta.label}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

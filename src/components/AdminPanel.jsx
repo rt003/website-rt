@@ -34,6 +34,7 @@ import {
   getRoleMeta,
 } from '../utils/roles';
 import CashLedgerManager from './CashLedgerManager';
+import ResidentsManager from './ResidentsManager';
 
 export default function AdminPanel({
   user,
@@ -79,14 +80,6 @@ export default function AdminPanel({
     event_date: '',
     event_location: '',
     is_pinned: false,
-  });
-
-  const [newHouseForm, setNewHouseForm] = useState({
-    street_name: 'Jl. Gitar',
-    block_number: '',
-    head_of_family: '',
-    occupancy_status: 'tetap',
-    phone: '',
   });
 
   const [billPeriod, setBillPeriod] = useState(new Date().toISOString().slice(0, 7));
@@ -252,72 +245,6 @@ export default function AdminPanel({
       onNotify?.('Pengumuman dihapus.', 'success');
     } catch (err) {
       onNotify?.(err.message || 'Gagal menghapus pengumuman.', 'error');
-    }
-  };
-
-  // 4. Households & Profiles management
-  const handleAddHousehold = async (e) => {
-    e.preventDefault();
-    try {
-      const code = `${newHouseForm.street_name.trim()} ${newHouseForm.block_number.trim()}`.trim();
-      const { error } = await supabase.from('households').insert({
-        house_code: code,
-        street_name: newHouseForm.street_name.trim(),
-        block_number: newHouseForm.block_number.trim(),
-        head_of_family: newHouseForm.head_of_family.trim(),
-        occupancy_status: newHouseForm.occupancy_status,
-        monthly_ipl_tariff: defaultTariffForOccupancy(newHouseForm.occupancy_status),
-        phone: newHouseForm.phone.trim() || null,
-      });
-      if (error) throw error;
-      setNewHouseForm({
-        street_name: 'Jl. Gitar',
-        block_number: '',
-        head_of_family: '',
-        occupancy_status: 'tetap',
-        phone: '',
-      });
-      onNotify?.(`Unit rumah ${code} berhasil ditambahkan.`, 'success');
-      await loadAdminData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menambah unit rumah.', 'error');
-    }
-  };
-
-  const handleUpdateHouseholdTariff = async (householdId, occupancyStatus) => {
-    try {
-      const { error } = await supabase
-        .from('households')
-        .update({
-          occupancy_status: occupancyStatus,
-          monthly_ipl_tariff: defaultTariffForOccupancy(occupancyStatus),
-        })
-        .eq('id', householdId);
-      if (error) throw error;
-      onNotify?.('Status hunian & tarif IPL unit rumah diperbarui.', 'success');
-      await loadAdminData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal mengubah tarif IPL.', 'error');
-    }
-  };
-
-  const handleUpdateProfileAdmin = async (targetProfileId, updates) => {
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update(updates)
-        .eq('id', targetProfileId);
-      if (error) throw error;
-      if (updates.household_id) {
-        await supabase
-          .from('households')
-          .update({ owner_user_id: targetProfileId })
-          .eq('id', updates.household_id);
-      }
-      onNotify?.('Pengaturan akun & jabatan berhasil diperbarui.', 'success');
-      await loadAdminData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal memperbarui akun.', 'error');
     }
   };
 
@@ -893,239 +820,19 @@ export default function AdminPanel({
         />
       )}
 
-      {/* SUBTAB 4: WARGA, UNIT RUMAH & PENETAPAN JABATAN */}
+      {/* SUBTAB 4: WARGA, UNIT RUMAH, DATA KK, IMPOR CSV, MUTASI & JABATAN */}
       {subTab === 'warga' && perms.canViewHouseholds && (
-        <div className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-12">
-            {perms.canManageHouseholds && (
-              <form
-                onSubmit={handleAddHousehold}
-                className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-4"
-              >
-                <h2 className="text-base font-extrabold text-slate-900">
-                  Tambah Unit Rumah / KK
-                </h2>
-                <input
-                  type="text"
-                  required
-                  value={newHouseForm.street_name}
-                  onChange={(e) =>
-                    setNewHouseForm({ ...newHouseForm, street_name: e.target.value })
-                  }
-                  placeholder="Nama Jalan (Jl. Gitar / Jl. Jazz)"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newHouseForm.block_number}
-                  onChange={(e) =>
-                    setNewHouseForm({ ...newHouseForm, block_number: e.target.value })
-                  }
-                  placeholder="Blok / No (mis: Blok E/09)"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newHouseForm.head_of_family}
-                  onChange={(e) =>
-                    setNewHouseForm({ ...newHouseForm, head_of_family: e.target.value })
-                  }
-                  placeholder="Nama Kepala Keluarga"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-                <select
-                  value={newHouseForm.occupancy_status}
-                  onChange={(e) =>
-                    setNewHouseForm({ ...newHouseForm, occupancy_status: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                >
-                  {Object.entries(OCCUPANCY_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v} — {formatRupiah(defaultTariffForOccupancy(k))}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="tel"
-                  value={newHouseForm.phone}
-                  onChange={(e) => setNewHouseForm({ ...newHouseForm, phone: e.target.value })}
-                  placeholder="No. HP / WhatsApp (opsional)"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
-                >
-                  + Tambah Unit Rumah
-                </button>
-              </form>
-            )}
-
-            <div
-              className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${
-                perms.canManageHouseholds ? 'lg:col-span-8' : 'lg:col-span-12'
-              }`}
-            >
-              <h2 className="text-base font-extrabold text-slate-900">
-                Daftar Unit Rumah Terdaftar ({households.length})
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {perms.isBendahara
-                  ? 'Bendahara dapat menyesuaikan kategori hunian untuk mengubah tarif IPL bulanan.'
-                  : 'Unit rumah yang telah terdaftar pada database RT 003.'}
-              </p>
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
-                      <th className="px-3 py-2.5">Unit Rumah</th>
-                      <th className="px-3 py-2.5">Kepala Keluarga</th>
-                      <th className="px-3 py-2.5">Status Hunian</th>
-                      <th className="px-3 py-2.5 text-right">Tarif IPL</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {households.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="py-6 text-center text-slate-400">
-                          Belum ada unit rumah tercatat.
-                        </td>
-                      </tr>
-                    ) : (
-                      households.map((h) => (
-                        <tr key={h.id}>
-                          <td className="px-3 py-2.5 font-bold text-slate-900">{h.house_code}</td>
-                          <td className="px-3 py-2.5 text-slate-700">{h.head_of_family}</td>
-                          <td className="px-3 py-2.5">
-                            <select
-                              value={h.occupancy_status}
-                              onChange={(e) =>
-                                handleUpdateHouseholdTariff(h.id, e.target.value)
-                              }
-                              className="rounded-lg border border-slate-200 px-2 py-1 text-xs"
-                            >
-                              {Object.entries(OCCUPANCY_LABELS).map(([k, v]) => (
-                                <option key={k} value={k}>
-                                  {v}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-bold text-emerald-700">
-                            {formatRupiah(h.monthly_ipl_tariff)}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          {/* Registered Accounts & Role Assignment (Ketua RT & Sekretaris ONLY) */}
-          {perms.canManageAccounts && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-base font-extrabold text-slate-900">
-                Manajemen Akun Warga & Penetapan Jabatan Pengurus ({profiles.length})
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Verifikasi warga RT 003 (untuk membuka akses Laporan Kas RT), tautkan ke unit
-                rumah, atau tetapkan jabatan <strong>Ketua RT</strong>,{' '}
-                <strong>Sekretaris</strong>, <strong>Bendahara</strong>, atau{' '}
-                <strong>Bidang / Seksi Kegiatan</strong>.
-              </p>
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[740px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
-                      <th className="px-3 py-2.5">Nama & Email</th>
-                      <th className="px-3 py-2.5">Alamat Registrasi</th>
-                      <th className="px-3 py-2.5">Tautan Unit Rumah</th>
-                      <th className="px-3 py-2.5">Jabatan / Peran</th>
-                      <th className="px-3 py-2.5 text-right">Verifikasi Warga</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {profiles.map((p) => (
-                      <tr key={p.id}>
-                        <td className="px-3 py-3">
-                          <p className="font-bold text-slate-900">{p.full_name}</p>
-                          <p className="text-slate-500">{p.email}</p>
-                        </td>
-                        <td className="px-3 py-3 text-slate-600">
-                          {p.requested_house_code || '-'}
-                        </td>
-                        <td className="px-3 py-3">
-                          <select
-                            value={p.household_id || ''}
-                            onChange={(e) =>
-                              handleUpdateProfileAdmin(p.id, {
-                                household_id: e.target.value || null,
-                              })
-                            }
-                            className="rounded-lg border border-slate-200 px-2 py-1 text-xs"
-                          >
-                            <option value="">-- Belum ditautkan --</option>
-                            {households.map((h) => (
-                              <option key={h.id} value={h.id}>
-                                {h.house_code} ({h.head_of_family})
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-3 py-3">
-                          <select
-                            value={p.role}
-                            disabled={
-                              p.id === user.id ||
-                              (p.role === 'super_admin' && !perms.canAssignSuperAdmin)
-                            }
-                            onChange={(e) =>
-                              handleUpdateProfileAdmin(p.id, {
-                                role: e.target.value,
-                                is_verified:
-                                  e.target.value !== 'warga' ? true : p.is_verified,
-                              })
-                            }
-                            className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold disabled:bg-slate-100"
-                          >
-                            <option value="warga">Warga RT 003</option>
-                            {perms.canAssignSuperAdmin && (
-                              <option value="super_admin">Administrator Sistem</option>
-                            )}
-                            <option value="ketua_rt">Ketua RT</option>
-                            <option value="sekretaris">Sekretaris RT</option>
-                            <option value="bendahara">Bendahara RT</option>
-                            <option value="seksi_kegiatan">Bidang / Seksi Kegiatan</option>
-                          </select>
-                        </td>
-                        <td className="px-3 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateProfileAdmin(p.id, { is_verified: !p.is_verified })
-                            }
-                            className={`rounded-lg px-3 py-1 font-bold ${
-                              p.is_verified
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {p.is_verified ? 'Terverifikasi ✓' : 'Verifikasi'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
+        <ResidentsManager
+          user={user}
+          perms={perms}
+          rtProfile={rtProfile}
+          officials={officials}
+          households={households}
+          profiles={profiles}
+          onReloadAdmin={loadAdminData}
+          onRefreshPublic={onRefreshPublic}
+          onNotify={onNotify}
+        />
       )}
 
       {/* SUBTAB 5: TAGIHAN & VERIFIKASI IPL (Write: Bendahara & Ketua RT; Monitor: Sekretaris) */}

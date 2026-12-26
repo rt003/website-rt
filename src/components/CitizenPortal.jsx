@@ -1,0 +1,1267 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Lock,
+  Home,
+  Users,
+  Wallet,
+  FileText,
+  MessageSquareWarning,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  Send,
+  Edit3,
+  ShieldCheck,
+  Clock,
+} from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import {
+  IPL_STATUS_META,
+  LETTER_STATUS_META,
+  LETTER_TYPES,
+  OCCUPANCY_LABELS,
+  REPORT_STATUS_META,
+  REPORT_TYPE_LABELS,
+  defaultTariffForOccupancy,
+  formatDate,
+  formatPeriodMonth,
+  formatRupiah,
+} from '../utils/format';
+
+export default function CitizenPortal({
+  user,
+  profile,
+  rtProfile,
+  onOpenAuth,
+  onRefreshProfile,
+  onNotify,
+}) {
+  const [subTab, setSubTab] = useState('keluarga');
+  const [loading, setLoading] = useState(false);
+
+  const [household, setHousehold] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [bills, setBills] = useState([]);
+  const [letters, setLetters] = useState([]);
+  const [reports, setReports] = useState([]);
+
+  // Forms
+  const [editingHouse, setEditingHouse] = useState(false);
+  const [houseForm, setHouseForm] = useState({
+    street_name: 'Jl. Gitar',
+    block_number: '',
+    head_of_family: '',
+    occupancy_status: 'tetap',
+    family_member_count: 1,
+    phone: '',
+    emergency_contact: '',
+    notes: '',
+  });
+
+  const [memberForm, setMemberForm] = useState({
+    full_name: '',
+    relation: 'Istri',
+    gender: 'P',
+    birth_year: '',
+    nik_last4: '',
+  });
+
+  const [confirmingBill, setConfirmingBill] = useState(null);
+  const [payForm, setPayForm] = useState({
+    payment_method: 'Transfer Bank',
+    payment_reference: '',
+  });
+
+  const [letterForm, setLetterForm] = useState({
+    letter_type: LETTER_TYPES[0],
+    purpose: '',
+  });
+
+  const [reportForm, setReportForm] = useState({
+    report_type: 'tamu_menginap',
+    subject: '',
+    details: '',
+    start_date: '',
+    end_date: '',
+  });
+
+  const loadPrivateData = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const [houseRes, letterRes, reportRes] = await Promise.all([
+        profile?.household_id
+          ? supabase
+              .from('households')
+              .select('*')
+              .eq('id', profile.household_id)
+              .maybeSingle()
+          : supabase
+              .from('households')
+              .select('*')
+              .eq('owner_user_id', user.id)
+              .maybeSingle(),
+        supabase
+          .from('letter_requests')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('resident_reports')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false }),
+      ]);
+
+      const h = houseRes.data || null;
+      setHousehold(h);
+      setLetters(letterRes.data || []);
+      setReports(reportRes.data || []);
+
+      if (h) {
+        setHouseForm({
+          street_name: h.street_name || 'Jl. Gitar',
+          block_number: h.block_number || '',
+          head_of_family: h.head_of_family || '',
+          occupancy_status: h.occupancy_status || 'tetap',
+          family_member_count: h.family_member_count || 1,
+          phone: h.phone || '',
+          emergency_contact: h.emergency_contact || '',
+          notes: h.notes || '',
+        });
+
+        const [memRes, billRes] = await Promise.all([
+          supabase
+            .from('family_members')
+            .select('*')
+            .eq('household_id', h.id)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('ipl_bills')
+            .select('*')
+            .eq('household_id', h.id)
+            .order('period_month', { ascending: false }),
+        ]);
+
+        setMembers(memRes.data || []);
+        setBills(billRes.data || []);
+      } else {
+        setMembers([]);
+        setBills([]);
+        setHouseForm((prev) => ({
+          ...prev,
+          head_of_family: profile?.full_name || '',
+          phone: profile?.phone || '',
+          block_number: profile?.requested_house_code || '',
+        }));
+      }
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal memuat data pribadi Anda.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [user, profile, onNotify]);
+
+  useEffect(() => {
+    loadPrivateData();
+  }, [loadPrivateData]);
+
+  // Gate when not logged in
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-2xl py-8">
+        <div className="rounded-3xl border border-emerald-200 bg-white p-8 text-center shadow-sm sm:p-10">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+            <Lock className="h-8 w-8" />
+          </div>
+          <h1 className="mt-5 text-2xl font-extrabold text-slate-900">
+            Portal Layanan & Data Pribadi Warga
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Halaman ini memuat data terbatas & rahasia yang dilindungi sistem keamanan basis
+            data (Row-Level Security). Hanya warga pemilik akun dan Pengurus RT 003 yang dapat
+            mengaksesnya.
+          </p>
+
+          <div className="mt-6 grid gap-3 text-left sm:grid-cols-2">
+            {[
+              'Lihat & perbarui data rumah serta anggota keluarga sendiri',
+              'Cek tagihan, riwayat bayar & tunggakan IPL rumah pribadi',
+              'Ajukan Surat Pengantar / Domisili / Izin Renovasi secara daring',
+              'Lapor tamu menginap (>1×24 jam), warga baru, atau pengaduan',
+            ].map((text) => (
+              <div
+                key={text}
+                className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs font-medium text-emerald-900"
+              >
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{text}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => onOpenAuth('login')}
+              className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
+            >
+              Masuk Akun Warga
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAuth('register')}
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-6 py-3 text-sm font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              Daftar Warga Baru
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Save or Register Household
+  const handleSaveHousehold = async (e) => {
+    e.preventDefault();
+    try {
+      const code = `${houseForm.street_name.trim()} ${houseForm.block_number.trim()}`.trim();
+      if (!houseForm.block_number.trim() || !houseForm.head_of_family.trim()) {
+        throw new Error('Blok/Nomor rumah dan Nama Kepala Keluarga wajib diisi.');
+      }
+
+      if (household) {
+        const { error } = await supabase
+          .from('households')
+          .update({
+            house_code: code,
+            street_name: houseForm.street_name.trim(),
+            block_number: houseForm.block_number.trim(),
+            head_of_family: houseForm.head_of_family.trim(),
+            occupancy_status: houseForm.occupancy_status,
+            family_member_count: Number(houseForm.family_member_count) || 1,
+            phone: houseForm.phone.trim(),
+            emergency_contact: houseForm.emergency_contact.trim(),
+            notes: houseForm.notes.trim(),
+          })
+          .eq('id', household.id);
+        if (error) throw error;
+        setEditingHouse(false);
+        onNotify?.('Data rumah & keluarga berhasil diperbarui.', 'success');
+      } else {
+        const { error } = await supabase.from('households').insert({
+          house_code: code,
+          street_name: houseForm.street_name.trim(),
+          block_number: houseForm.block_number.trim(),
+          head_of_family: houseForm.head_of_family.trim(),
+          occupancy_status: houseForm.occupancy_status,
+          monthly_ipl_tariff: defaultTariffForOccupancy(houseForm.occupancy_status),
+          family_member_count: Number(houseForm.family_member_count) || 1,
+          phone: houseForm.phone.trim(),
+          emergency_contact: houseForm.emergency_contact.trim(),
+          notes: houseForm.notes.trim(),
+          owner_user_id: user.id,
+        });
+        if (error) throw error;
+        await onRefreshProfile?.();
+        onNotify?.('Data rumah / KK berhasil didaftarkan ke akun Anda.', 'success');
+      }
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menyimpan data rumah.', 'error');
+    }
+  };
+
+  // Add Family Member
+  const handleAddMember = async (e) => {
+    e.preventDefault();
+    if (!household) return;
+    try {
+      if (!memberForm.full_name.trim()) throw new Error('Nama anggota keluarga wajib diisi.');
+      const { error } = await supabase.from('family_members').insert({
+        household_id: household.id,
+        full_name: memberForm.full_name.trim(),
+        relation: memberForm.relation,
+        gender: memberForm.gender,
+        birth_year: memberForm.birth_year ? Number(memberForm.birth_year) : null,
+        nik_last4: memberForm.nik_last4.trim().slice(-4) || null,
+      });
+      if (error) throw error;
+      setMemberForm({
+        full_name: '',
+        relation: 'Anak',
+        gender: 'L',
+        birth_year: '',
+        nik_last4: '',
+      });
+      onNotify?.('Anggota keluarga berhasil ditambahkan.', 'success');
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menambah anggota keluarga.', 'error');
+    }
+  };
+
+  const handleDeleteMember = async (id) => {
+    try {
+      const { error } = await supabase.from('family_members').delete().eq('id', id);
+      if (error) throw error;
+      onNotify?.('Anggota keluarga dihapus.', 'success');
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menghapus anggota.', 'error');
+    }
+  };
+
+  // Confirm IPL Payment
+  const handleConfirmPayment = async (e) => {
+    e.preventDefault();
+    if (!confirmingBill) return;
+    try {
+      if (!payForm.payment_reference.trim()) {
+        throw new Error('Mohon isi nomor referensi / keterangan bukti transfer.');
+      }
+      const { error } = await supabase
+        .from('ipl_bills')
+        .update({
+          status: 'menunggu_verifikasi',
+          payment_method: payForm.payment_method,
+          payment_reference: payForm.payment_reference.trim(),
+          paid_at: new Date().toISOString(),
+        })
+        .eq('id', confirmingBill.id);
+      if (error) throw error;
+      setConfirmingBill(null);
+      setPayForm({ payment_method: 'Transfer Bank', payment_reference: '' });
+      onNotify?.(
+        'Konfirmasi pembayaran berhasil dikirim. Bendahara RT akan segera memverifikasi.',
+        'success'
+      );
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengirim konfirmasi pembayaran.', 'error');
+    }
+  };
+
+  // Submit Letter Request
+  const handleSubmitLetter = async (e) => {
+    e.preventDefault();
+    try {
+      if (!letterForm.purpose.trim()) throw new Error('Keperluan surat wajib diisi.');
+      const { error } = await supabase.from('letter_requests').insert({
+        user_id: user.id,
+        household_id: household?.id || null,
+        applicant_name: profile?.full_name || household?.head_of_family || user.email,
+        house_address:
+          household?.house_code || profile?.requested_house_code || 'Alamat belum diisi',
+        letter_type: letterForm.letter_type,
+        purpose: letterForm.purpose.trim(),
+      });
+      if (error) throw error;
+      setLetterForm({ letter_type: LETTER_TYPES[0], purpose: '' });
+      onNotify?.('Permohonan surat berhasil dikirim ke Pengurus RT.', 'success');
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengirim permohonan surat.', 'error');
+    }
+  };
+
+  const handleCancelLetter = async (id) => {
+    try {
+      const { error } = await supabase.from('letter_requests').delete().eq('id', id);
+      if (error) throw error;
+      onNotify?.('Permohonan surat dibatalkan.', 'success');
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal membatalkan surat.', 'error');
+    }
+  };
+
+  // Submit Resident Report
+  const handleSubmitReport = async (e) => {
+    e.preventDefault();
+    try {
+      if (!reportForm.subject.trim() || !reportForm.details.trim()) {
+        throw new Error('Judul dan uraian laporan wajib diisi.');
+      }
+      const { error } = await supabase.from('resident_reports').insert({
+        user_id: user.id,
+        household_id: household?.id || null,
+        report_type: reportForm.report_type,
+        reporter_name: profile?.full_name || household?.head_of_family || user.email,
+        house_address:
+          household?.house_code || profile?.requested_house_code || 'Alamat belum diisi',
+        subject: reportForm.subject.trim(),
+        details: reportForm.details.trim(),
+        start_date: reportForm.start_date || null,
+        end_date: reportForm.end_date || null,
+      });
+      if (error) throw error;
+      setReportForm({
+        report_type: 'tamu_menginap',
+        subject: '',
+        details: '',
+        start_date: '',
+        end_date: '',
+      });
+      onNotify?.('Laporan berhasil dikirim secara privat ke Pengurus RT.', 'success');
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengirim laporan.', 'error');
+    }
+  };
+
+  const unpaidBills = bills.filter(
+    (b) => b.status === 'belum_bayar' || b.status === 'tunggakan'
+  );
+  const arrearsCount = bills.filter((b) => b.status === 'tunggakan').length;
+
+  const tabs = [
+    { id: 'keluarga', label: 'Data Keluarga Saya', icon: Home },
+    { id: 'ipl', label: 'Iuran IPL Saya', icon: Wallet, count: unpaidBills.length },
+    { id: 'surat', label: 'Pengajuan Surat', icon: FileText },
+    { id: 'lapor', label: 'Lapor Tamu & Aspirasi', icon: MessageSquareWarning },
+  ];
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Banner */}
+      <div className="rounded-3xl bg-gradient-to-r from-emerald-700 to-teal-700 p-6 text-white shadow-md sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-50">
+              <Lock className="h-3.5 w-3.5" />
+              <span>Area Pribadi & Terenkripsi • Hanya Anda & Pengurus RT</span>
+            </div>
+            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+              Halo, {profile?.full_name || user.email}
+            </h1>
+            <p className="mt-1 text-sm text-emerald-100">
+              {household
+                ? `Unit Terdaftar: ${household.house_code} (${OCCUPANCY_LABELS[household.occupancy_status]})`
+                : 'Silakan lengkapi data rumah/KK Anda di bawah ini atau tunggu penautan dari Pengurus RT.'}
+            </p>
+          </div>
+          {profile?.is_verified ? (
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3.5 py-2 text-xs font-bold text-white">
+              <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+              Akun Warga Terverifikasi
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 px-3.5 py-2 text-xs font-bold text-amber-100">
+              <Clock className="h-4 w-4" />
+              Menunggu Verifikasi Pengurus
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const active = subTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                active
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{t.label}</span>
+              {t.count > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                    active ? 'bg-white text-emerald-700' : 'bg-rose-100 text-rose-700'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {loading && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Memuat data pribadi Anda...
+        </div>
+      )}
+
+      {/* TAB 1: DATA KELUARGA */}
+      {!loading && subTab === 'keluarga' && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold text-slate-900">
+                {household ? 'Data Rumah & KK Saya' : 'Daftarkan Rumah / KK Anda'}
+              </h2>
+              {household && !editingHouse && (
+                <button
+                  type="button"
+                  onClick={() => setEditingHouse(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Edit
+                </button>
+              )}
+            </div>
+
+            {household && !editingHouse ? (
+              <dl className="mt-4 space-y-3 text-sm">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-xs font-semibold text-slate-500">Alamat Unit Rumah</dt>
+                  <dd className="font-bold text-slate-900">{household.house_code}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <dt className="text-xs font-semibold text-slate-500">Kepala Keluarga</dt>
+                  <dd className="font-bold text-slate-900">{household.head_of_family}</dd>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <dt className="text-xs font-semibold text-slate-500">Status Hunian</dt>
+                    <dd className="font-bold text-slate-900">
+                      {OCCUPANCY_LABELS[household.occupancy_status]}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 p-3">
+                    <dt className="text-xs font-semibold text-emerald-700">Tarif IPL / Bln</dt>
+                    <dd className="font-extrabold text-emerald-800">
+                      {formatRupiah(household.monthly_ipl_tariff)}
+                    </dd>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <dt className="text-xs font-semibold text-slate-500">No. HP / WA</dt>
+                    <dd className="font-semibold text-slate-800">{household.phone || '-'}</dd>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <dt className="text-xs font-semibold text-slate-500">Kontak Darurat</dt>
+                    <dd className="font-semibold text-slate-800">
+                      {household.emergency_contact || '-'}
+                    </dd>
+                  </div>
+                </div>
+                {household.notes && (
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <dt className="text-xs font-semibold text-slate-500">Catatan</dt>
+                    <dd className="text-slate-700">{household.notes}</dd>
+                  </div>
+                )}
+              </dl>
+            ) : (
+              <form onSubmit={handleSaveHousehold} className="mt-4 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nama Jalan *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={houseForm.street_name}
+                      onChange={(e) =>
+                        setHouseForm({ ...houseForm, street_name: e.target.value })
+                      }
+                      placeholder="Jl. Gitar / Jl. Jazz"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Blok / Nomor *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={houseForm.block_number}
+                      onChange={(e) =>
+                        setHouseForm({ ...houseForm, block_number: e.target.value })
+                      }
+                      placeholder="Blok E/11"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Nama Kepala Keluarga *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={houseForm.head_of_family}
+                    onChange={(e) =>
+                      setHouseForm({ ...houseForm, head_of_family: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Status Hunian
+                    </label>
+                    <select
+                      value={houseForm.occupancy_status}
+                      onChange={(e) =>
+                        setHouseForm({ ...houseForm, occupancy_status: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    >
+                      {Object.entries(OCCUPANCY_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Jumlah Penghuni
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={houseForm.family_member_count}
+                      onChange={(e) =>
+                        setHouseForm({ ...houseForm, family_member_count: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      No. HP / WhatsApp
+                    </label>
+                    <input
+                      type="tel"
+                      value={houseForm.phone}
+                      onChange={(e) => setHouseForm({ ...houseForm, phone: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Kontak Darurat
+                    </label>
+                    <input
+                      type="text"
+                      value={houseForm.emergency_contact}
+                      onChange={(e) =>
+                        setHouseForm({ ...houseForm, emergency_contact: e.target.value })
+                      }
+                      placeholder="Nama & No. HP kerabat"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="submit"
+                    className="flex-1 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+                  >
+                    Simpan Data Rumah
+                  </button>
+                  {household && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingHouse(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Batal
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Family Members */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+            <div className="flex items-center gap-2">
+              <Users className="h-5 w-5 text-emerald-700" />
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Daftar Anggota Keluarga ({members.length})
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Data ini hanya dapat dilihat oleh akun Anda dan Pengurus RT 003 untuk kebutuhan
+              rekap kependudukan.
+            </p>
+
+            {!household ? (
+              <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                Silakan simpan data rumah / KK Anda terlebih dahulu di kolom sebelah kiri agar
+                dapat menambahkan anggota keluarga.
+              </div>
+            ) : (
+              <>
+                <form
+                  onSubmit={handleAddMember}
+                  className="mt-4 grid gap-2.5 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4 sm:grid-cols-12"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={memberForm.full_name}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, full_name: e.target.value })
+                    }
+                    placeholder="Nama Lengkap Anggota"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-4"
+                  />
+                  <select
+                    value={memberForm.relation}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, relation: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
+                  >
+                    <option>Kepala Keluarga</option>
+                    <option>Istri</option>
+                    <option>Suami</option>
+                    <option>Anak</option>
+                    <option>Orang Tua</option>
+                    <option>Kerabat / Lainnya</option>
+                  </select>
+                  <select
+                    value={memberForm.gender}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, gender: e.target.value })
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
+                  >
+                    <option value="L">Laki-laki</option>
+                    <option value="P">Perempuan</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1920}
+                    max={2030}
+                    value={memberForm.birth_year}
+                    onChange={(e) =>
+                      setMemberForm({ ...memberForm, birth_year: e.target.value })
+                    }
+                    placeholder="Thn Lahir"
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
+                  />
+                  <div className="flex items-center gap-2 sm:col-span-12">
+                    <input
+                      type="text"
+                      maxLength={4}
+                      value={memberForm.nik_last4}
+                      onChange={(e) =>
+                        setMemberForm({
+                          ...memberForm,
+                          nik_last4: e.target.value.replace(/\D/g, ''),
+                        })
+                      }
+                      placeholder="4 digit terakhir NIK (opsional, demi privasi)"
+                      className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Tambah
+                    </button>
+                  </div>
+                </form>
+
+                <div className="mt-4 divide-y divide-slate-100">
+                  {members.length === 0 ? (
+                    <p className="py-6 text-center text-sm text-slate-400">
+                      Belum ada anggota keluarga yang tercatat.
+                    </p>
+                  ) : (
+                    members.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 py-3"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">{m.full_name}</p>
+                          <p className="text-xs text-slate-500">
+                            {m.relation} • {m.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                            {m.birth_year ? ` • Lahir ${m.birth_year}` : ''}
+                            {m.nik_last4 ? ` • NIK ••••${m.nik_last4}` : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMember(m.id)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="Hapus"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: IURAN IPL PRIBADI */}
+      {!loading && subTab === 'ipl' && (
+        <div className="space-y-5">
+          {arrearsCount >= 2 && (
+            <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+              <div>
+                <p className="font-extrabold">Perhatian: Terdapat {arrearsCount} Bulan Tunggakan IPL</p>
+                <p className="text-xs">
+                  Mengacu pada ART Pasal 5, tunggakan 2–3 bulan berturut-turut dapat menerima
+                  Surat Peringatan dan penundaan layanan administrasi. Silakan lakukan
+                  pembayaran & konfirmasi bukti bayar di bawah ini.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-emerald-100 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Tagihan & Riwayat Iuran IPL Rumah Saya
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Bersifat rahasia — hanya menampilkan data untuk unit{' '}
+                  <strong>{household?.house_code || 'Anda'}</strong>.
+                </p>
+              </div>
+              {household && (
+                <div className="rounded-xl bg-emerald-50 px-4 py-2 text-right">
+                  <p className="text-[11px] font-semibold text-emerald-700">Tarif Bulanan</p>
+                  <p className="text-base font-extrabold text-emerald-900">
+                    {formatRupiah(household.monthly_ipl_tariff)}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 rounded-xl bg-slate-50 p-3.5 text-xs text-slate-600">
+              <p className="font-bold text-slate-800">{rtProfile?.bank_info}</p>
+              <p className="mt-0.5">{rtProfile?.qris_note}</p>
+            </div>
+
+            {!household ? (
+              <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                Akun Anda belum tertaut dengan unit rumah. Daftarkan data rumah di tab{' '}
+                <strong>Data Keluarga Saya</strong> atau hubungi Sekretaris/Bendahara RT.
+              </div>
+            ) : bills.length === 0 ? (
+              <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                Belum ada tagihan IPL yang diterbitkan untuk unit rumah Anda.
+              </div>
+            ) : (
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full min-w-[600px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">
+                      <th className="px-4 py-3">Periode</th>
+                      <th className="px-4 py-3">Jatuh Tempo</th>
+                      <th className="px-4 py-3">Nominal</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Keterangan</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {bills.map((bill) => {
+                      const meta = IPL_STATUS_META[bill.status] || IPL_STATUS_META.belum_bayar;
+                      return (
+                        <tr key={bill.id}>
+                          <td className="px-4 py-3 font-bold text-slate-900">
+                            {formatPeriodMonth(bill.period_month)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600">
+                            {formatDate(bill.due_date)}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-slate-800">
+                            {formatRupiah(bill.amount)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${meta.badge}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-500">
+                            {bill.payment_reference
+                              ? `${bill.payment_method || 'Bayar'}: ${bill.payment_reference}`
+                              : bill.admin_notes || '-'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {bill.status === 'belum_bayar' || bill.status === 'tunggakan' ? (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingBill(bill)}
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                              >
+                                Konfirmasi Bayar
+                              </button>
+                            ) : bill.status === 'menunggu_verifikasi' ? (
+                              <span className="text-xs font-semibold text-sky-700">
+                                Dicek Bendahara
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold text-emerald-700">
+                                Terverifikasi ✓
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: PENGAJUAN SURAT */}
+      {!loading && subTab === 'surat' && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Ajukan Surat Pengantar / Keterangan
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Pengajuan masuk langsung ke Sekretaris & Ketua RT 003 secara privat.
+            </p>
+            <form onSubmit={handleSubmitLetter} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Jenis Surat *
+                </label>
+                <select
+                  value={letterForm.letter_type}
+                  onChange={(e) =>
+                    setLetterForm({ ...letterForm, letter_type: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {LETTER_TYPES.map((lt) => (
+                    <option key={lt} value={lt}>
+                      {lt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Keperluan & Detail Pengajuan *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={letterForm.purpose}
+                  onChange={(e) => setLetterForm({ ...letterForm, purpose: e.target.value })}
+                  placeholder="Contoh: Pengurusan perpanjangan KTP / SKCK / Izin renovasi pagar mulai tgl..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+              >
+                <Send className="h-4 w-4" />
+                Kirim Permohonan Surat
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Riwayat Permohonan Surat Saya ({letters.length})
+            </h2>
+            <div className="mt-4 space-y-3">
+              {letters.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-400">
+                  Anda belum pernah mengajukan surat pengantar.
+                </p>
+              ) : (
+                letters.map((l) => {
+                  const meta = LETTER_STATUS_META[l.status] || LETTER_STATUS_META.diajukan;
+                  return (
+                    <div
+                      key={l.id}
+                      className="rounded-2xl border border-slate-200 p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-900">{l.letter_type}</p>
+                          <p className="text-xs text-slate-400">
+                            Diajukan {formatDate(l.created_at)}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${meta.badge}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm text-slate-600">{l.purpose}</p>
+                      {(l.letter_number || l.admin_notes) && (
+                        <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900">
+                          {l.letter_number && (
+                            <p className="font-bold">Nomor Surat: {l.letter_number}</p>
+                          )}
+                          {l.admin_notes && <p className="mt-0.5">Catatan Pengurus: {l.admin_notes}</p>}
+                        </div>
+                      )}
+                      {l.status === 'diajukan' && (
+                        <div className="mt-3 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleCancelLetter(l.id)}
+                            className="text-xs font-semibold text-rose-600 hover:underline"
+                          >
+                            Batalkan Pengajuan
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: LAPOR TAMU / WARGA BARU / ASPIRASI */}
+      {!loading && subTab === 'lapor' && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Lapor Tamu / Warga Baru & Pengaduan
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Sesuai ART Pasal 1 & 2, tamu menginap &gt;1×24 jam, warga baru (2×24 jam), dan
+              ART/tukang menginap wajib dilaporkan ke Pengurus RT.
+            </p>
+
+            <form onSubmit={handleSubmitReport} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Jenis Laporan *
+                </label>
+                <select
+                  value={reportForm.report_type}
+                  onChange={(e) =>
+                    setReportForm({ ...reportForm, report_type: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {Object.entries(REPORT_TYPE_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Judul / Ringkasan *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={reportForm.subject}
+                  onChange={(e) => setReportForm({ ...reportForm, subject: e.target.value })}
+                  placeholder="Contoh: Tamu keluarga menginap 3 hari / Lampu jalan mati"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Tanggal Mulai (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    value={reportForm.start_date}
+                    onChange={(e) =>
+                      setReportForm({ ...reportForm, start_date: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Tanggal Selesai (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    value={reportForm.end_date}
+                    onChange={(e) =>
+                      setReportForm({ ...reportForm, end_date: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Uraian Detail *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={reportForm.details}
+                  onChange={(e) => setReportForm({ ...reportForm, details: e.target.value })}
+                  placeholder="Tuliskan nama tamu/pekerja, hubungan, jumlah orang, atau detail pengaduan/usulan Anda..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+              >
+                <Send className="h-4 w-4" />
+                Kirim Laporan Privat
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Riwayat Laporan & Aspirasi Saya ({reports.length})
+            </h2>
+            <div className="mt-4 space-y-3">
+              {reports.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-400">
+                  Belum ada laporan atau aspirasi yang Anda kirimkan.
+                </p>
+              ) : (
+                reports.map((r) => {
+                  const meta = REPORT_STATUS_META[r.status] || REPORT_STATUS_META.baru;
+                  return (
+                    <div key={r.id} className="rounded-2xl border border-slate-200 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <span className="text-[11px] font-bold text-teal-700">
+                            {REPORT_TYPE_LABELS[r.report_type] || r.report_type}
+                          </span>
+                          <p className="font-bold text-slate-900">{r.subject}</p>
+                          <p className="text-xs text-slate-400">
+                            Dikirim {formatDate(r.created_at)}
+                            {r.start_date ? ` • Periode: ${formatDate(r.start_date)}` : ''}
+                            {r.end_date ? ` s.d. ${formatDate(r.end_date)}` : ''}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${meta.badge}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
+                      <p className="mt-2 whitespace-pre-line text-sm text-slate-600">
+                        {r.details}
+                      </p>
+                      {r.admin_response && (
+                        <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900">
+                          <p className="font-bold">Tanggapan Pengurus RT:</p>
+                          <p className="mt-0.5">{r.admin_response}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Pembayaran IPL */}
+      {confirmingBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-extrabold text-slate-900">
+              Konfirmasi Pembayaran IPL
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Periode <strong>{formatPeriodMonth(confirmingBill.period_month)}</strong> •
+              Nominal <strong>{formatRupiah(confirmingBill.amount)}</strong>
+            </p>
+
+            <form onSubmit={handleConfirmPayment} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Metode Pembayaran
+                </label>
+                <select
+                  value={payForm.payment_method}
+                  onChange={(e) =>
+                    setPayForm({ ...payForm, payment_method: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option>Transfer Bank</option>
+                  <option>QRIS RT 003</option>
+                  <option>Tunai ke Bendahara / Kolektor</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Nomor Referensi / Catatan Bukti Bayar *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={payForm.payment_reference}
+                  onChange={(e) =>
+                    setPayForm({ ...payForm, payment_reference: e.target.value })
+                  }
+                  placeholder="Contoh: BCA a.n. Budi tgl 20/12 Ref #8821"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmingBill(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  Kirim ke Bendahara
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

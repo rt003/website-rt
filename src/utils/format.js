@@ -1,0 +1,146 @@
+export function formatRupiah(amount) {
+  const num = Number(amount || 0);
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(num);
+}
+
+export function formatDate(dateString) {
+  if (!dateString) return '-';
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return dateString;
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(d);
+}
+
+export function formatDateTime(dateString) {
+  if (!dateString) return '-';
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return dateString;
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+export function formatPeriodMonth(periodMonth) {
+  if (!periodMonth || !periodMonth.includes('-')) return periodMonth || '-';
+  const [year, month] = periodMonth.split('-');
+  const d = new Date(Number(year), Number(month) - 1, 1);
+  if (Number.isNaN(d.getTime())) return periodMonth;
+  return new Intl.DateTimeFormat('id-ID', {
+    month: 'long',
+    year: 'numeric',
+  }).format(d);
+}
+
+export const IPL_TARIFFS = [
+  {
+    key: 'kosong',
+    label: 'Rumah Kosong / Tidak Dihuni',
+    amount: 50000,
+    desc: 'Per bulan per 1 unit rumah kosong tidak berpenghuni (ART Pasal 4 ayat 1a).',
+  },
+  {
+    key: 'tetap',
+    label: '1 Rumah Dihuni (Warga Tetap / Kontrak)',
+    amount: 100000,
+    desc: 'Per bulan per 1 unit rumah tempat tinggal (ART Pasal 4 ayat 1b).',
+  },
+  {
+    key: 'dua_rumah',
+    label: '2 Rumah Dijadikan Satu',
+    amount: 130000,
+    desc: 'Per bulan untuk 2 unit rumah yang digabung menjadi satu hunian (ART Pasal 4 ayat 1c).',
+  },
+  {
+    key: 'usaha',
+    label: 'Rumah untuk Tujuan Usaha',
+    amount: 500000,
+    desc: 'Per bulan untuk rumah yang digunakan aktivitas usaha komersial (ART Pasal 4 ayat 1d).',
+  },
+];
+
+export const OCCUPANCY_LABELS = {
+  tetap: 'Warga Tetap (1 Rumah)',
+  tidak_tetap: 'Warga Tidak Tetap / Kontrak',
+  kosong: 'Rumah Kosong',
+  dua_rumah: '2 Rumah Dijadikan Satu',
+  usaha: 'Rumah untuk Usaha',
+};
+
+export function defaultTariffForOccupancy(status) {
+  switch (status) {
+    case 'kosong':
+      return 50000;
+    case 'dua_rumah':
+      return 130000;
+    case 'usaha':
+      return 500000;
+    default:
+      return 100000;
+  }
+}
+
+export const ANNOUNCEMENT_CATEGORY_META = {
+  pengumuman: { label: 'Pengumuman', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  surat_edaran: { label: 'Surat Edaran', badge: 'bg-teal-100 text-teal-800 border-teal-200' },
+  berita: { label: 'Berita RT', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
+  agenda: { label: 'Agenda Kegiatan', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+};
+
+export const IPL_STATUS_META = {
+  belum_bayar: { label: 'Belum Bayar', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+  menunggu_verifikasi: { label: 'Menunggu Verifikasi', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
+  lunas: { label: 'Lunas', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  tunggakan: { label: 'Tunggakan', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
+};
+
+export const LETTER_STATUS_META = {
+  diajukan: { label: 'Diajukan', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+  diproses: { label: 'Sedang Diproses', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
+  selesai: { label: 'Selesai', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  ditolak: { label: 'Ditolak', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
+};
+
+export const REPORT_TYPE_LABELS = {
+  tamu_menginap: 'Lapor Tamu Menginap (>1×24 Jam)',
+  warga_baru: 'Lapor Warga Baru (2×24 Jam)',
+  warga_pindah: 'Lapor Rencana Pindah',
+  pekerja_art: 'Lapor ART / Tukang Menginap',
+  pengaduan: 'Pengaduan Lingkungan',
+  aspirasi: 'Aspirasi / Usulan Warga',
+};
+
+export const REPORT_STATUS_META = {
+  baru: { label: 'Baru Masuk', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+  ditinjau: { label: 'Sedang Ditinjau', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
+  selesai: { label: 'Selesai', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+};
+
+export const LETTER_TYPES = [
+  'Surat Pengantar Umum (KTP / KK / Kelurahan)',
+  'Surat Keterangan Domisili',
+  'Surat Keterangan Kematian',
+  'Surat Keterangan Belum Menikah / Janda / Duda',
+  'Izin Renovasi / Pembangunan Bangunan',
+  'Izin Penggunaan Jalan / Fasos untuk Acara',
+  'Surat Pengantar Pindah Keluar Wilayah',
+];
+
+export function formatWhatsAppLink(phone) {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return null;
+  const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+  return `https://wa.me/${normalized}`;
+}

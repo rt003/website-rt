@@ -1493,7 +1493,7 @@ function RequestLetterCard({
             type="text"
             value={letterNumber}
             onChange={(e) => setLetterNumber(e.target.value)}
-            placeholder="Nomor Surat (mis: 01/SP/RT.003/RW.06/XII/2026)"
+            placeholder="Nomor Surat (mis: SP-01/RT.003/RW.06/XII/2026)"
             className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs"
           />
           <button

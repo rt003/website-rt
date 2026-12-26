@@ -78,10 +78,7 @@ export function buildOfficialLetterNumber(code, seqNumber, dateStr) {
   const year = safeDate.getFullYear();
   const padded = String(seqNumber || 1).padStart(2, '0');
 
-  if (code === 'KEP') {
-    return `KEP-${padded}/SK-RT/RT.003/RW.06/${monthRoman}/${year}`;
-  }
-  return `${padded}/${code}/RT.003/RW.06/${monthRoman}/${year}`;
+  return `${code}-${padded}/RT.003/RW.06/${monthRoman}/${year}`;
 }
 
 function escapeHtml(str) {

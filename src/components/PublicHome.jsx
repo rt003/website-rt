@@ -25,6 +25,7 @@ export default function PublicHome({
   officials,
   announcements,
   cashSummary,
+  canViewCash,
   onNavigate,
   onOpenAuth,
   user,
@@ -115,10 +116,24 @@ export default function PublicHome({
                 </div>
               </div>
               <div className="border-t border-white/15 pt-3">
-                <p className="text-xs text-emerald-100">Saldo Kas RT Tercatat</p>
-                <p className="mt-0.5 text-xl font-extrabold text-white">
-                  {formatRupiah(cashSummary.balance)}
-                </p>
+                {canViewCash ? (
+                  <>
+                    <p className="text-xs text-emerald-100">Saldo Kas RT Tercatat</p>
+                    <p className="mt-0.5 text-xl font-extrabold text-white">
+                      {formatRupiah(cashSummary.balance)}
+                    </p>
+                  </>
+                ) : (
+                  <div className="flex items-start gap-2">
+                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-200" />
+                    <div className="text-xs">
+                      <p className="font-bold text-white">Laporan Kas RT Terbatas</p>
+                      <p className="text-emerald-100">
+                        Khusus warga RT 003 terverifikasi (wajib masuk akun)
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -191,21 +206,22 @@ export default function PublicHome({
             <h3 className="text-base font-extrabold">Informasi Terbuka (Tanpa Login)</h3>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            Seluruh warga dan masyarakat umum dapat langsung membaca pengumuman, surat edaran,
-            agenda kegiatan, ringkasan AD/ART, susunan pengurus, serta rekap transparansi kas RT
-            tanpa perlu masuk akun.
+            Pengunjung umum dapat langsung membaca pengumuman, surat edaran, agenda kegiatan,
+            ringkasan AD/ART, susunan pengurus, statistik penduduk agregat, serta ketentuan
+            umum tarif IPL.
           </p>
         </div>
 
         <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-6">
           <div className="flex items-center gap-2 text-teal-800">
             <Lock className="h-5 w-5" />
-            <h3 className="text-base font-extrabold">Layanan & Data Privat (Wajib Login)</h3>
+            <h3 className="text-base font-extrabold">Khusus Warga RT 003 (Wajib Login)</h3>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            Data anggota keluarga, rincian tagihan & tunggakan IPL rumah, pengajuan surat pengantar,
-            serta laporan tamu/pengaduan bersifat <strong>terbatas & rahasia</strong> — hanya dapat
-            dilihat oleh warga pemilik akun dan Pengurus RT.
+            <strong>Laporan Kas RT</strong> hanya terbuka bagi warga RT 003 yang telah
+            diverifikasi Pengurus. Sementara data keluarga, tagihan & tunggakan IPL rumah,
+            pengajuan surat, serta laporan tamu bersifat <strong>pribadi</strong> hanya untuk
+            pemilik akun & Pengurus RT.
           </p>
         </div>
       </section>

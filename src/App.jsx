@@ -62,10 +62,12 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const canViewCash = Boolean(profile?.is_verified || profile?.role === 'pengurus');
+
   const fetchPublicData = useCallback(async () => {
     setPublicLoading(true);
     try {
-      const [rtRes, offRes, annRes, ledgerRes, regRes] = await Promise.all([
+      const [rtRes, offRes, annRes, regRes] = await Promise.all([
         supabase.from('rt_profile').select('*').eq('id', 1).maybeSingle(),
         supabase
           .from('officials')
@@ -79,10 +81,6 @@ export default function App() {
           .order('is_pinned', { ascending: false })
           .order('published_at', { ascending: false }),
         supabase
-          .from('cash_ledger')
-          .select('*')
-          .order('transaction_date', { ascending: false }),
-        supabase
           .from('regulations')
           .select('*')
           .order('display_order', { ascending: true }),
@@ -91,7 +89,6 @@ export default function App() {
       if (rtRes.data) setRtProfile(rtRes.data);
       setOfficials(offRes.data || []);
       setAnnouncements(annRes.data || []);
-      setCashLedger(ledgerRes.data || []);
       setRegulations(regRes.data || []);
     } catch (err) {
       notify(err.message || 'Gagal memuat data publik RT 003.', 'error');
@@ -99,6 +96,23 @@ export default function App() {
       setPublicLoading(false);
     }
   }, [notify]);
+
+  const fetchCashLedger = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('cash_ledger')
+      .select('*')
+      .order('transaction_date', { ascending: false });
+    if (!error) {
+      setCashLedger(data || []);
+    }
+  }, []);
+
+  const refreshAllData = useCallback(async () => {
+    await fetchPublicData();
+    if (canViewCash) {
+      await fetchCashLedger();
+    }
+  }, [fetchPublicData, fetchCashLedger, canViewCash]);
 
   const fetchUserProfile = useCallback(async (userId) => {
     if (!userId) {
@@ -137,9 +151,18 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, [fetchPublicData, fetchUserProfile]);
 
+  useEffect(() => {
+    if (canViewCash) {
+      fetchCashLedger();
+    } else {
+      setCashLedger([]);
+    }
+  }, [canViewCash, fetchCashLedger]);
+
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     setProfile(null);
+    setCashLedger([]);
     notify('Anda telah keluar dari akun.', 'success');
     if (activeTab === 'admin') {
       navigate('beranda');
@@ -207,6 +230,7 @@ export default function App() {
                 officials={officials}
                 announcements={announcements}
                 cashSummary={cashSummary}
+                canViewCash={canViewCash}
                 onNavigate={navigate}
                 onOpenAuth={(mode) => setAuthModalMode(mode)}
                 user={session?.user || null}
@@ -223,6 +247,7 @@ export default function App() {
                 cashLedger={cashLedger}
                 cashSummary={cashSummary}
                 user={session?.user || null}
+                canViewCash={canViewCash}
                 onNavigate={navigate}
                 onOpenAuth={(mode) => setAuthModalMode(mode)}
               />
@@ -251,7 +276,7 @@ export default function App() {
                 announcements={announcements}
                 cashLedger={cashLedger}
                 cashSummary={cashSummary}
-                onRefreshPublic={fetchPublicData}
+                onRefreshPublic={refreshAllData}
                 onNotify={notify}
               />
             )}

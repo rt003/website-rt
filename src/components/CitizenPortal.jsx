@@ -17,6 +17,14 @@ import {
   FileImage,
   Upload,
   ExternalLink,
+  X,
+  Briefcase,
+  GraduationCap,
+  Calendar,
+  CreditCard,
+  Heart,
+  Droplets,
+  Sparkles,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -39,6 +47,8 @@ import {
   IPL_PAYER_LABELS,
   MARITAL_STATUSES,
   RELIGIONS,
+  calculateMemberAge,
+  isEligibleForActivation,
   maskNik,
   openKkDocument,
   uploadKkDocument,
@@ -80,6 +90,8 @@ export default function CitizenPortal({
     notes: '',
   });
 
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [editingMemberId, setEditingMemberId] = useState(null);
   const [memberForm, setMemberForm] = useState({
     full_name: '',
     nik: '',
@@ -324,8 +336,46 @@ export default function CitizenPortal({
     }
   };
 
-  // Add Family Member (Full KK Fields)
-  const handleAddMember = async (e) => {
+  const openAddMemberModal = () => {
+    setEditingMemberId(null);
+    setMemberForm({
+      full_name: '',
+      nik: '',
+      relation: members.length === 0 ? 'Kepala Keluarga' : 'Anak',
+      gender: 'L',
+      birth_place: '',
+      birth_date: '',
+      religion: 'Islam',
+      education: 'SLTA/Sederajat',
+      occupation: '',
+      blood_type: 'Tidak Tahu',
+      marital_status: members.length === 0 ? 'Kawin' : 'Belum Kawin',
+      citizenship: 'WNI',
+    });
+    setMemberModalOpen(true);
+  };
+
+  const openEditMemberModal = (m) => {
+    setEditingMemberId(m.id);
+    setMemberForm({
+      full_name: m.full_name || '',
+      nik: m.nik || '',
+      relation: m.relation || 'Anggota',
+      gender: m.gender || 'L',
+      birth_place: m.birth_place || '',
+      birth_date: m.birth_date || '',
+      religion: m.religion || 'Islam',
+      education: m.education || 'SLTA/Sederajat',
+      occupation: m.occupation || '',
+      blood_type: m.blood_type || 'Tidak Tahu',
+      marital_status: m.marital_status || 'Belum Kawin',
+      citizenship: m.citizenship || 'WNI',
+    });
+    setMemberModalOpen(true);
+  };
+
+  // Add or Update Family Member (Full KK Fields)
+  const handleSaveMember = async (e) => {
     e.preventDefault();
     if (!household) return;
     try {
@@ -334,7 +384,7 @@ export default function CitizenPortal({
       if (cleanNik && cleanNik.length !== 16) {
         throw new Error('NIK harus tepat 16 digit angka.');
       }
-      const { error } = await supabase.from('family_members').insert({
+      const payload = {
         household_id: household.id,
         full_name: memberForm.full_name.trim(),
         nik: cleanNik || null,
@@ -348,26 +398,26 @@ export default function CitizenPortal({
         blood_type: memberForm.blood_type,
         marital_status: memberForm.marital_status,
         citizenship: memberForm.citizenship,
-      });
-      if (error) throw error;
-      setMemberForm({
-        full_name: '',
-        nik: '',
-        relation: 'Anak',
-        gender: 'L',
-        birth_place: '',
-        birth_date: '',
-        religion: 'Islam',
-        education: 'SLTA/Sederajat',
-        occupation: '',
-        blood_type: 'Tidak Tahu',
-        marital_status: 'Belum Kawin',
-        citizenship: 'WNI',
-      });
-      onNotify?.('Anggota KK berhasil ditambahkan.', 'success');
+      };
+
+      if (editingMemberId) {
+        const { error } = await supabase
+          .from('family_members')
+          .update(payload)
+          .eq('id', editingMemberId);
+        if (error) throw error;
+        onNotify?.(`Data ${payload.full_name} berhasil diperbarui.`, 'success');
+      } else {
+        const { error } = await supabase.from('family_members').insert(payload);
+        if (error) throw error;
+        onNotify?.(`Anggota KK ${payload.full_name} berhasil ditambahkan.`, 'success');
+      }
+
+      setMemberModalOpen(false);
+      setEditingMemberId(null);
       await loadPrivateData();
     } catch (err) {
-      onNotify?.(err.message || 'Gagal menambah anggota KK.', 'error');
+      onNotify?.(err.message || 'Gagal menyimpan data anggota KK.', 'error');
     }
   };
 
@@ -898,225 +948,241 @@ export default function CitizenPortal({
             )}
           </div>
 
-          {/* Family Members */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-            <div className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-emerald-700" />
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Daftar Anggota Keluarga ({members.length})
-              </h2>
+          {/* Family Members — Modern Card Directory */}
+          <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm lg:col-span-7">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                    <Users className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900">
+                      Daftar Anggota Keluarga
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Privasi terjaga — hanya terlihat oleh keluarga Anda & Pengurus RT 003.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {household && (
+                <button
+                  type="button"
+                  onClick={openAddMemberModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  Tambah Anggota KK
+                </button>
+              )}
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Data ini hanya dapat dilihat oleh akun Anda dan Pengurus RT 003 untuk kebutuhan
-              rekap kependudukan.
-            </p>
 
             {!household ? (
-              <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+              <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
                 Silakan simpan data rumah / KK Anda terlebih dahulu di kolom sebelah kiri agar
                 dapat menambahkan anggota keluarga.
               </div>
             ) : (
               <>
-                <form
-                  onSubmit={handleAddMember}
-                  className="mt-4 grid gap-2.5 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4 sm:grid-cols-12"
-                >
-                  <input
-                    type="text"
-                    required
-                    value={memberForm.full_name}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, full_name: e.target.value })
-                    }
-                    placeholder="Nama Lengkap sesuai KK *"
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-6"
-                  />
-                  <input
-                    type="text"
-                    maxLength={16}
-                    value={memberForm.nik}
-                    onChange={(e) =>
-                      setMemberForm({
-                        ...memberForm,
-                        nik: e.target.value.replace(/\D/g, ''),
-                      })
-                    }
-                    placeholder="NIK 16 digit (untuk aktivasi akun)"
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs sm:col-span-6"
-                  />
-                  <select
-                    value={memberForm.relation}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, relation: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
-                  >
-                    {FAMILY_RELATIONS.map((rel) => (
-                      <option key={rel} value={rel}>
-                        {rel}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={memberForm.gender}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, gender: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
-                  >
-                    <option value="L">Laki-laki</option>
-                    <option value="P">Perempuan</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={memberForm.birth_place}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, birth_place: e.target.value })
-                    }
-                    placeholder="Tempat Lahir"
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-5"
-                  />
-                  <input
-                    type="date"
-                    value={memberForm.birth_date}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, birth_date: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
-                    title="Tanggal Lahir"
-                  />
-                  <select
-                    value={memberForm.religion}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, religion: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
-                  >
-                    {RELIGIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={memberForm.marital_status}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, marital_status: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
-                  >
-                    {MARITAL_STATUSES.map((ms) => (
-                      <option key={ms} value={ms}>
-                        {ms}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={memberForm.education}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, education: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-4"
-                  >
-                    {EDUCATIONS.map((ed) => (
-                      <option key={ed} value={ed}>
-                        {ed}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={memberForm.occupation}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, occupation: e.target.value })
-                    }
-                    placeholder="Jenis Pekerjaan"
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-4"
-                  />
-                  <select
-                    value={memberForm.blood_type}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, blood_type: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs sm:col-span-2"
-                  >
-                    {BLOOD_TYPES.map((bt) => (
-                      <option key={bt} value={bt}>
-                        Gol. {bt}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={memberForm.citizenship}
-                    onChange={(e) =>
-                      setMemberForm({ ...memberForm, citizenship: e.target.value })
-                    }
-                    className="rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs sm:col-span-2"
-                  >
-                    {CITIZENSHIPS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex justify-end sm:col-span-12">
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Tambah Anggota KK
-                    </button>
-                  </div>
-                </form>
-
-                <div className="mt-4 divide-y divide-slate-100">
-                  {members.length === 0 ? (
-                    <p className="py-6 text-center text-sm text-slate-400">
-                      Belum ada anggota keluarga yang tercatat.
+                {/* Mini Composition Summary Chips */}
+                <div className="mt-5 grid grid-cols-3 gap-2.5">
+                  <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                      Total Anggota
                     </p>
+                    <p className="mt-0.5 text-xl font-extrabold text-emerald-950">
+                      {members.length}{' '}
+                      <span className="text-xs font-semibold text-emerald-700">Jiwa</span>
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-sky-100 bg-sky-50/60 px-3.5 py-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-sky-700">
+                      Laki-laki
+                    </p>
+                    <p className="mt-0.5 text-xl font-extrabold text-sky-950">
+                      {members.filter((m) => m.gender === 'L').length}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-rose-100 bg-rose-50/60 px-3.5 py-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-rose-700">
+                      Perempuan
+                    </p>
+                    <p className="mt-0.5 text-xl font-extrabold text-rose-950">
+                      {members.filter((m) => m.gender === 'P').length}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Member Cards List */}
+                <div className="mt-5 space-y-3.5">
+                  {members.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/30 p-8 text-center">
+                      <Users className="mx-auto h-9 w-9 text-emerald-400" />
+                      <p className="mt-2 text-sm font-bold text-slate-700">
+                        Belum ada anggota keluarga tercatat
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Klik tombol <strong>+ Tambah Anggota KK</strong> di atas untuk mengisi
+                        data sesuai Kartu Keluarga Anda.
+                      </p>
+                    </div>
                   ) : (
-                    members.map((m) => (
-                      <div
-                        key={m.id}
-                        className="flex items-start justify-between gap-3 py-3"
-                      >
-                        <div>
-                          <p className="text-sm font-bold text-slate-900">
-                            {m.full_name}{' '}
-                            <span className="text-xs font-semibold text-emerald-700">
-                              ({m.relation})
-                            </span>
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            NIK: <span className="font-mono">{m.nik ? maskNik(m.nik) : '-'}</span>{' '}
-                            • {m.gender === 'L' ? 'Laki-laki' : 'Perempuan'} •{' '}
-                            {m.birth_place || '-'},{' '}
-                            {m.birth_date ? formatDate(m.birth_date) : m.birth_year || '-'}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {m.religion || '-'} • {m.marital_status || '-'} •{' '}
-                            {m.education || '-'} • {m.occupation || '-'} • Gol.{' '}
-                            {m.blood_type || '-'} • {m.citizenship || 'WNI'}
-                          </p>
+                    members.map((m) => {
+                      const age = calculateMemberAge(m.birth_date, m.birth_year);
+                      const eligible = isEligibleForActivation(m);
+                      const initials = (m.full_name || 'W')
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0].toUpperCase())
+                        .join('');
+                      const isFemale = m.gender === 'P';
+
+                      return (
+                        <div
+                          key={m.id}
+                          className="group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-gradient-to-br from-white to-slate-50/70 p-4 shadow-2xs transition hover:border-emerald-300 hover:shadow-md sm:p-5"
+                        >
+                          {/* Top Row: Avatar + Name + Relation + Actions */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3.5 min-w-0">
+                              <div
+                                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-sm font-extrabold shadow-xs ${
+                                  isFemale
+                                    ? 'bg-gradient-to-br from-teal-500 to-emerald-600 text-white'
+                                    : 'bg-gradient-to-br from-emerald-600 to-teal-800 text-white'
+                                }`}
+                              >
+                                {initials}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <h3 className="truncate text-base font-extrabold text-slate-900">
+                                    {m.full_name}
+                                  </h3>
+                                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                                    {m.relation}
+                                  </span>
+                                  {age !== null && (
+                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                      {age} th
+                                    </span>
+                                  )}
+                                  {eligible && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                      <Sparkles className="h-2.5 w-2.5" />
+                                      Siap Login NIK
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                    <CreditCard className="h-3 w-3 text-emerald-600" />
+                                    {m.nik ? maskNik(m.nik) : 'NIK belum diisi'}
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-slate-500">
+                                    {isFemale ? 'Perempuan' : 'Laki-laki'} •{' '}
+                                    {m.citizenship || 'WNI'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditMemberModal(m)}
+                                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
+                                title="Edit Anggota KK"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              {perms.canManageHouseholds && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMember(m.id)}
+                                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                  title="Hapus Anggota KK"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Structured Detail Grid */}
+                          <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2">
+                            <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-slate-100">
+                              <Calendar className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-semibold text-slate-400">
+                                  Tempat, Tanggal Lahir
+                                </p>
+                                <p className="truncate font-semibold text-slate-700">
+                                  {m.birth_place || '-'},{' '}
+                                  {m.birth_date ? formatDate(m.birth_date) : m.birth_year || '-'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-slate-100">
+                              <Briefcase className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-semibold text-slate-400">
+                                  Pekerjaan
+                                </p>
+                                <p className="truncate font-semibold text-slate-700">
+                                  {m.occupation || '-'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-slate-100">
+                              <GraduationCap className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-semibold text-slate-400">
+                                  Pendidikan Terakhir
+                                </p>
+                                <p className="truncate font-semibold text-slate-700">
+                                  {m.education || '-'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-slate-100">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Heart className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                                <div className="min-w-0">
+                                  <p className="text-[10px] font-semibold text-slate-400">
+                                    Status & Agama
+                                  </p>
+                                  <p className="truncate font-semibold text-slate-700">
+                                    {m.marital_status || '-'} • {m.religion || '-'}
+                                  </p>
+                                </div>
+                              </div>
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-extrabold text-rose-700"
+                                title="Golongan Darah"
+                              >
+                                <Droplets className="h-3 w-3" />
+                                {m.blood_type && m.blood_type !== 'Tidak Tahu'
+                                  ? `Gol. ${m.blood_type}`
+                                  : 'Gol. -'}
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                        {perms.canManageHouseholds && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMember(m.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                            title="Hapus"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
+
                 {!perms.canManageHouseholds && members.length > 0 && (
-                  <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                  <p className="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-500">
                     Demi menjaga keakuratan Buku Induk RT, penghapusan atau perubahan status
                     anggota KK (pindah/meninggal) dilakukan melalui Sekretaris / Ketua RT.
                   </p>
@@ -1660,6 +1726,236 @@ export default function CitizenPortal({
                 })
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah / Edit Anggota Keluarga (Berlabel Jelas & Lega) */}
+      {memberModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-4 text-white">
+              <div>
+                <h3 className="text-lg font-extrabold">
+                  {editingMemberId ? 'Edit Data Anggota Keluarga' : 'Tambah Anggota Kartu Keluarga'}
+                </h3>
+                <p className="text-xs text-emerald-100">
+                  Isi sesuai data resmi pada Kartu Keluarga (KK) rumah Anda.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMemberModalOpen(false)}
+                className="rounded-lg p-1 text-emerald-100 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMember} className="grid gap-4 p-6 text-xs sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Nama Lengkap (sesuai KK) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={memberForm.full_name}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, full_name: e.target.value })
+                  }
+                  placeholder="Contoh: Ajeng Arum Kusumasari"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  NIK (16 Digit — untuk aktivasi login)
+                </label>
+                <input
+                  type="text"
+                  maxLength={16}
+                  value={memberForm.nik}
+                  onChange={(e) =>
+                    setMemberForm({
+                      ...memberForm,
+                      nik: e.target.value.replace(/\D/g, ''),
+                    })
+                  }
+                  placeholder="367105..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-mono text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Hubungan Dalam Keluarga *
+                </label>
+                <select
+                  value={memberForm.relation}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, relation: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {FAMILY_RELATIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Jenis Kelamin *</label>
+                <select
+                  value={memberForm.gender}
+                  onChange={(e) => setMemberForm({ ...memberForm, gender: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value="L">Laki-laki</option>
+                  <option value="P">Perempuan</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Tempat Lahir</label>
+                <input
+                  type="text"
+                  value={memberForm.birth_place}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, birth_place: e.target.value })
+                  }
+                  placeholder="Contoh: Tangerang"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Tanggal Lahir</label>
+                <input
+                  type="date"
+                  value={memberForm.birth_date}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, birth_date: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Agama</label>
+                <select
+                  value={memberForm.religion}
+                  onChange={(e) => setMemberForm({ ...memberForm, religion: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {RELIGIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Status Perkawinan</label>
+                <select
+                  value={memberForm.marital_status}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, marital_status: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {MARITAL_STATUSES.map((ms) => (
+                    <option key={ms} value={ms}>
+                      {ms}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Pendidikan Terakhir
+                </label>
+                <select
+                  value={memberForm.education}
+                  onChange={(e) => setMemberForm({ ...memberForm, education: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {EDUCATIONS.map((ed) => (
+                    <option key={ed} value={ed}>
+                      {ed}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Jenis Pekerjaan</label>
+                <input
+                  type="text"
+                  value={memberForm.occupation}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, occupation: e.target.value })
+                  }
+                  placeholder="Contoh: Pegawai Swasta / PNS / Pelajar / IRT"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Golongan Darah</label>
+                <select
+                  value={memberForm.blood_type}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, blood_type: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {BLOOD_TYPES.map((bt) => (
+                    <option key={bt} value={bt}>
+                      {bt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">Kewarganegaraan</label>
+                <select
+                  value={memberForm.citizenship}
+                  onChange={(e) =>
+                    setMemberForm({ ...memberForm, citizenship: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {CITIZENSHIPS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => setMemberModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:from-emerald-700 hover:to-teal-800"
+                >
+                  {editingMemberId ? 'Simpan Perubahan' : 'Simpan Anggota KK'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

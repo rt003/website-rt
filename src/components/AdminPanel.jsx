@@ -35,6 +35,7 @@ import {
 } from '../utils/roles';
 import CashLedgerManager from './CashLedgerManager';
 import ResidentsManager from './ResidentsManager';
+import IplBillsManager from './IplBillsManager';
 
 export default function AdminPanel({
   user,
@@ -81,9 +82,6 @@ export default function AdminPanel({
     event_location: '',
     is_pinned: false,
   });
-
-  const [billPeriod, setBillPeriod] = useState(new Date().toISOString().slice(0, 7));
-  const [billStatusFilter, setBillStatusFilter] = useState('all');
 
   useEffect(() => {
     if (rtProfile) {
@@ -248,61 +246,6 @@ export default function AdminPanel({
     }
   };
 
-  // 5. IPL Bills generation & verification (Ketua RT & Bendahara ONLY)
-  const handleGenerateMonthlyBills = async () => {
-    if (!billPeriod || households.length === 0) {
-      onNotify?.('Tambahkan unit rumah terlebih dahulu sebelum membuat tagihan.', 'error');
-      return;
-    }
-    try {
-      const dueDate = `${billPeriod}-25`;
-      const rows = households.map((h) => ({
-        household_id: h.id,
-        period_month: billPeriod,
-        amount: h.monthly_ipl_tariff || 100000,
-        due_date: dueDate,
-        status: 'belum_bayar',
-      }));
-      const { error } = await supabase
-        .from('ipl_bills')
-        .upsert(rows, { onConflict: 'household_id,period_month', ignoreDuplicates: true });
-      if (error) throw error;
-      onNotify?.(
-        `Tagihan IPL periode ${formatPeriodMonth(billPeriod)} berhasil dibuat untuk ${rows.length} unit rumah.`,
-        'success'
-      );
-      await loadAdminData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal membuat tagihan bulanan.', 'error');
-    }
-  };
-
-  const handleUpdateBillStatus = async (billId, newStatus, paymentMethod = null) => {
-    try {
-      const payload = {
-        status: newStatus,
-        verified_by: newStatus === 'lunas' ? user.id : null,
-      };
-      if (newStatus === 'lunas') {
-        payload.paid_at = new Date().toISOString();
-        if (paymentMethod) {
-          payload.payment_method = paymentMethod;
-        }
-      }
-      const { error } = await supabase.from('ipl_bills').update(payload).eq('id', billId);
-      if (error) throw error;
-      onNotify?.(
-        newStatus === 'lunas'
-          ? 'Tagihan diverifikasi Lunas & otomatis tercatat di Buku Kas RT (Iuran Warga).'
-          : `Status tagihan diperbarui menjadi "${IPL_STATUS_META[newStatus]?.label}".`,
-        'success'
-      );
-      await Promise.all([loadAdminData(), onRefreshPublic?.()]);
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal memperbarui status tagihan.', 'error');
-    }
-  };
-
   // 6. Letters & Reports review
   const handleUpdateLetter = async (letterId, status, letterNumber, adminNotes) => {
     try {
@@ -342,9 +285,6 @@ export default function AdminPanel({
   const pendingLetters = letters.filter((l) => l.status === 'diajukan').length;
   const pendingBills = bills.filter((b) => b.status === 'menunggu_verifikasi').length;
   const newReports = reports.filter((r) => r.status === 'baru').length;
-  const filteredBills = bills.filter((b) =>
-    billStatusFilter === 'all' ? true : b.status === billStatusFilter
-  );
 
   // Build visible admin tabs strictly per role (with crisp labels & subtitles for balanced grid)
   const tabs = [
@@ -893,176 +833,16 @@ export default function AdminPanel({
 
       {/* SUBTAB 5: TAGIHAN & VERIFIKASI IPL (Write: Bendahara & Ketua RT; Monitor: Sekretaris) */}
       {subTab === 'ipl' && perms.canViewIplBills && (
-        <div className="space-y-5">
-          {perms.canManageIplBills ? (
-            <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  Terbitkan Tagihan IPL Bulanan (Wewenang Bendahara & Ketua RT)
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Membuat tagihan otomatis jatuh tempo tanggal 25 untuk seluruh{' '}
-                  {households.length} unit rumah terdaftar.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="month"
-                  value={billPeriod}
-                  onChange={(e) => setBillPeriod(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold"
-                />
-                <button
-                  type="button"
-                  onClick={handleGenerateMonthlyBills}
-                  className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800"
-                >
-                  Terbitkan Tagihan
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
-              <Eye className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <p className="font-extrabold">Mode Pemantauan (Sekretaris RT)</p>
-                <p className="mt-0.5">
-                  Sekretaris dapat memantau status tunggakan warga untuk keperluan verifikasi
-                  layanan surat pengantar (ART Pasal 5). Penerbitan tagihan dan verifikasi
-                  pembayaran lunas merupakan kewenangan <strong>Bendahara RT</strong> dan{' '}
-                  <strong>Ketua RT</strong>.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-extrabold text-slate-900">
-                Daftar Tagihan & Status IPL Per Rumah ({filteredBills.length})
-              </h2>
-              <select
-                value={billStatusFilter}
-                onChange={(e) => setBillStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold"
-              >
-                <option value="all">Semua Status</option>
-                <option value="menunggu_verifikasi">Menunggu Verifikasi</option>
-                <option value="belum_bayar">Belum Bayar</option>
-                <option value="tunggakan">Tunggakan</option>
-                <option value="lunas">Lunas</option>
-              </select>
-            </div>
-
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
-                    <th className="px-3 py-2.5">Unit / KK</th>
-                    <th className="px-3 py-2.5">Periode</th>
-                    <th className="px-3 py-2.5">Nominal</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5">Bukti / Referensi</th>
-                    {perms.canManageIplBills && (
-                      <th className="px-3 py-2.5 text-right">Aksi Bendahara</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredBills.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={perms.canManageIplBills ? 6 : 5}
-                        className="py-6 text-center text-slate-400"
-                      >
-                        Belum ada tagihan pada filter ini.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredBills.map((b) => {
-                      const meta = IPL_STATUS_META[b.status] || IPL_STATUS_META.belum_bayar;
-                      return (
-                        <tr key={b.id}>
-                          <td className="px-3 py-3">
-                            <p className="font-bold text-slate-900">
-                              {b.households?.house_code || '-'}
-                            </p>
-                            <p className="text-slate-500">{b.households?.head_of_family}</p>
-                          </td>
-                          <td className="px-3 py-3 font-semibold">
-                            {formatPeriodMonth(b.period_month)}
-                          </td>
-                          <td className="px-3 py-3 font-bold">{formatRupiah(b.amount)}</td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${meta.badge}`}
-                            >
-                              {meta.label}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-slate-600">
-                            {b.payment_reference
-                              ? `${b.payment_method}: ${b.payment_reference}`
-                              : '-'}
-                          </td>
-                          {perms.canManageIplBills && (
-                            <td className="px-3 py-3 text-right">
-                              <div className="inline-flex flex-wrap justify-end gap-1">
-                                {b.status !== 'lunas' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleUpdateBillStatus(
-                                          b.id,
-                                          'lunas',
-                                          b.payment_method || 'Transfer Bank / QRIS'
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
-                                      title="Verifikasi Lunas (masuk Rekening Bank / QRIS sesuai metode bayar)"
-                                    >
-                                      <CheckCircle2 className="h-3.5 w-3.5" />
-                                      Lunas Bank
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleUpdateBillStatus(b.id, 'lunas', 'Tunai')
-                                      }
-                                      className="rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-800 hover:bg-amber-200"
-                                      title="Verifikasi Lunas via Tunai (masuk Kas Tunai)"
-                                    >
-                                      Lunas Tunai
-                                    </button>
-                                  </>
-                                )}
-                                {b.status !== 'tunggakan' && b.status !== 'lunas' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateBillStatus(b.id, 'tunggakan')}
-                                    className="rounded-lg bg-rose-100 px-2 py-1 font-bold text-rose-700 hover:bg-rose-200"
-                                  >
-                                    Tunggakan
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 rounded-xl bg-indigo-50 px-3.5 py-2 text-[11px] text-indigo-900">
-              <strong>Catatan:</strong> Peran khusus <strong>Administrator Sistem</strong>{' '}
-              memiliki akses penuh untuk keperluan pengembangan, konfigurasi, dan pemeliharaan
-              teknis website di luar 4 jabatan kepengurusan di atas.
-            </p>
-          </div>
-        </div>
+        <IplBillsManager
+          user={user}
+          perms={perms}
+          households={households}
+          bills={bills}
+          onReloadAll={async () => {
+            await Promise.all([loadAdminData(), onRefreshPublic?.()]);
+          }}
+          onNotify={onNotify}
+        />
       )}
 
       {/* SUBTAB 6: SURAT & LAPORAN WARGA */}

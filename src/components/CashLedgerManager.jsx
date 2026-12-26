@@ -343,7 +343,7 @@ export default function CashLedgerManager({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Tanggal *
@@ -618,12 +618,120 @@ export default function CashLedgerManager({
             )}
           </div>
 
-          {/* Ledger Table with Running Balance */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {/* Ledger Table with Running Balance (Cards on Mobile, Table on Tablet/Desktop) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <h3 className="text-base font-extrabold text-slate-900">
               Riwayat Buku Kas & Saldo Berjalan ({filteredRows.length} transaksi)
             </h3>
-            <div className="mt-4 overflow-x-auto">
+
+            {/* Mobile Cards (< md) */}
+            <div className="mt-4 space-y-3 md:hidden">
+              {filteredRows.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+                  Buku kas masih kosong. Mulai dengan mencatat Saldo Awal atau transaksi pertama.
+                </p>
+              ) : (
+                filteredRows.map((row) => {
+                  const accMeta = getAccountMeta(row.account_type);
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-700">
+                            {formatDate(row.transaction_date)}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${accMeta.badge}`}
+                          >
+                            {accMeta.shortLabel}
+                          </span>
+                          {row.ipl_bill_id && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                              <Sparkles className="h-2.5 w-2.5" />
+                              IPL
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 text-sm font-extrabold ${
+                            row.type === 'pemasukan' ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {row.type === 'pemasukan' ? '+ ' : '- '}
+                          {formatRupiah(row.amount)}
+                        </span>
+                      </div>
+
+                      <div className="mt-2">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            row.type === 'pemasukan'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {row.category}
+                        </span>
+                        <p className="mt-1 text-slate-700">{row.description}</p>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-200/70 pt-2.5">
+                        <div>
+                          <span className="text-[10px] text-slate-400">
+                            {useAccountBalance ? 'Saldo Akun' : 'Saldo Berjalan'}:{' '}
+                          </span>
+                          <span className="font-extrabold text-slate-900">
+                            {formatRupiah(
+                              useAccountBalance
+                                ? row.accountRunningBalance
+                                : row.runningBalance
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {row.receipt_path && (
+                            <button
+                              type="button"
+                              onClick={() => handleViewReceipt(row.receipt_path)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-700"
+                            >
+                              <Paperclip className="h-3 w-3" />
+                              Nota
+                            </button>
+                          )}
+                          {perms.canManageCashLedger && !row.ipl_bill_id && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(row)}
+                                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600"
+                                title="Edit"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(row)}
+                                className="rounded-lg border border-slate-200 bg-white p-1.5 text-rose-500"
+                                title="Hapus"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop & Tablet Table (>= md) */}
+            <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="w-full min-w-[760px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">

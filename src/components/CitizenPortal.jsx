@@ -795,7 +795,7 @@ export default function CitizenPortal({
               </dl>
             ) : (
               <form onSubmit={handleSaveHousehold} className="mt-4 space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Nama Jalan *
@@ -828,7 +828,7 @@ export default function CitizenPortal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Nama Kepala Keluarga *
@@ -1326,7 +1326,60 @@ export default function CitizenPortal({
                 Belum ada tagihan IPL yang diterbitkan untuk unit rumah Anda.
               </div>
             ) : (
-              <div className="mt-5 overflow-x-auto">
+              <>
+                {/* Mobile Personal IPL Cards (< md) */}
+                <div className="mt-4 space-y-3 md:hidden">
+                  {bills.map((bill) => {
+                    const meta = IPL_STATUS_META[bill.status] || IPL_STATUS_META.belum_bayar;
+                    return (
+                      <div
+                        key={bill.id}
+                        className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-extrabold text-slate-900">
+                              {formatPeriodMonth(bill.period_month)}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Jatuh Tempo: {formatDate(bill.due_date)}
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badge}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-slate-100">
+                          <span className="text-[11px] font-semibold text-slate-500">Nominal</span>
+                          <span className="text-base font-extrabold text-emerald-800">
+                            {formatRupiah(bill.amount)}
+                          </span>
+                        </div>
+                        {(bill.payment_reference || bill.admin_notes) && (
+                          <p className="mt-2 text-[11px] text-slate-600">
+                            {bill.payment_reference
+                              ? `${bill.payment_method || 'Bayar'}: ${bill.payment_reference}`
+                              : bill.admin_notes}
+                          </p>
+                        )}
+                        {(bill.status === 'belum_bayar' || bill.status === 'tunggakan') && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingBill(bill)}
+                            className="mt-3 w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                          >
+                            Konfirmasi Pembayaran
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop & Tablet Personal IPL Table (>= md) */}
+                <div className="mt-5 hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[600px] text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">
@@ -1389,6 +1442,7 @@ export default function CitizenPortal({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
 

@@ -1154,7 +1154,83 @@ export default function ResidentsManager({
                             Belum ada anggota KK yang diinput untuk rumah ini.
                           </p>
                         ) : (
-                          <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                          <>
+                            {/* Mobile Member Cards (< md) */}
+                            <div className="mt-3 space-y-2.5 md:hidden">
+                              {houseMembers
+                                .filter((m) =>
+                                  demoFilter === 'all'
+                                    ? true
+                                    : matchesDemographicFilter(m, demoFilter)
+                                )
+                                .map((m) => {
+                                  const isActiveAccount = m.nik && activatedNiks.has(m.nik);
+                                  const eligible = isEligibleForActivation(m);
+                                  const age = calculateMemberAge(m.birth_date, m.birth_year);
+                                  return (
+                                    <div
+                                      key={m.id}
+                                      className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-2xs"
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <p className="font-extrabold text-slate-900">
+                                            {m.full_name}
+                                          </p>
+                                          <p className="text-[11px] text-emerald-700 font-semibold">
+                                            {m.relation} • {m.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                                            {age !== null ? ` (${age} th)` : ''}
+                                          </p>
+                                        </div>
+                                        <div className="flex shrink-0 items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => openEditMember(h, m)}
+                                            className="rounded-lg border border-slate-200 p-1.5 text-slate-600"
+                                            title="Edit"
+                                          >
+                                            <Edit3 className="h-3.5 w-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteMember(m)}
+                                            className="rounded-lg border border-slate-200 p-1.5 text-rose-500"
+                                            title="Hapus"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                      <p className="mt-2 font-mono text-[11px] text-slate-600">
+                                        NIK: {m.nik || 'Belum diisi'}
+                                      </p>
+                                      <p className="mt-1 text-[11px] text-slate-500">
+                                        {m.birth_place || '-'},{' '}
+                                        {m.birth_date ? formatDate(m.birth_date) : m.birth_year || '-'} •{' '}
+                                        {m.marital_status || '-'} • {m.occupation || '-'}
+                                      </p>
+                                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                          {m.is_resident_ktp ? 'KTP RT 003' : 'KTP Luar'}
+                                        </span>
+                                        {isActiveAccount ? (
+                                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                            <CheckCircle2 className="h-3 w-3" />
+                                            Akun Aktif
+                                          </span>
+                                        ) : eligible ? (
+                                          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                            Siap Aktivasi NIK
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                            </div>
+
+                            {/* Desktop & Tablet Member Table (>= md) */}
+                            <div className="mt-3 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
                             <table className="w-full min-w-[820px] text-left text-xs">
                               <thead>
                                 <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
@@ -1256,6 +1332,7 @@ export default function ResidentsManager({
                               </tbody>
                             </table>
                           </div>
+                          </>
                         )}
                       </div>
                     )}
@@ -1653,7 +1730,108 @@ export default function ResidentsManager({
               tertaut ke rumahnya. Pengurus juga dapat menetapkan jabatan atau membantu{' '}
               <strong>Reset Sandi</strong> warga yang lupa password.
             </p>
-            <div className="mt-4 overflow-x-auto">
+            {/* Mobile Account Cards (< md) */}
+            <div className="mt-4 space-y-3 md:hidden">
+              {profiles.map((p) => (
+                <div
+                  key={p.id}
+                  className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900">{p.full_name}</p>
+                      <p className="truncate text-[11px] text-slate-500">
+                        {p.nik ? `NIK: ${maskNik(p.nik)}` : p.email}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateProfileAdmin(p.id, { is_verified: !p.is_verified })
+                      }
+                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                        p.is_verified
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {p.is_verified ? 'Terverifikasi ✓' : 'Verifikasi'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                        Unit Rumah
+                      </label>
+                      <select
+                        value={p.household_id || ''}
+                        onChange={(e) =>
+                          handleUpdateProfileAdmin(p.id, {
+                            household_id: e.target.value || null,
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                      >
+                        <option value="">-- Belum ditautkan --</option>
+                        {households.map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.house_code} ({h.head_of_family})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+                          Jabatan / Peran
+                        </label>
+                        <select
+                          value={p.role}
+                          disabled={
+                            p.id === user.id ||
+                            (p.role === 'super_admin' && !perms.canAssignSuperAdmin)
+                          }
+                          onChange={(e) =>
+                            handleUpdateProfileAdmin(p.id, {
+                              role: e.target.value,
+                              is_verified: e.target.value !== 'warga' ? true : p.is_verified,
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold disabled:bg-slate-100"
+                        >
+                          <option value="warga">Warga RT 003</option>
+                          {perms.canAssignSuperAdmin && (
+                            <option value="super_admin">Administrator Sistem</option>
+                          )}
+                          <option value="ketua_rt">Ketua RT</option>
+                          <option value="sekretaris">Sekretaris RT</option>
+                          <option value="bendahara">Bendahara RT</option>
+                          <option value="seksi_kegiatan">Bidang / Seksi Kegiatan</option>
+                        </select>
+                      </div>
+                      {!(p.role === 'super_admin' && !perms.canAssignSuperAdmin) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(p);
+                            setNewResetPassword('');
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 font-bold text-amber-800"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop & Tablet Account Table (>= md) */}
+            <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="w-full min-w-[820px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
@@ -1927,7 +2105,7 @@ export default function ResidentsManager({
             </div>
 
             <form onSubmit={handleSaveHousehold} className="mt-4 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">Nama Jalan *</label>
                   <input
@@ -1956,7 +2134,7 @@ export default function ResidentsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">
                     Kepala Keluarga / Penghuni *
@@ -1991,7 +2169,7 @@ export default function ResidentsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">Status Hunian</label>
                   <select

@@ -289,8 +289,30 @@ export default function RegulationsPage({ rtProfile }) {
         </div>
       </section>
 
-      {/* Main 2-Column Legal Reader: Sticky TOC + Interactive Accordion */}
-      <section className="grid items-start gap-6 lg:grid-cols-12">
+      {/* Main 2-Column Legal Reader: Sticky TOC (Desktop) + Quick Jump Dropdown (Mobile/Tablet) + Interactive Accordion */}
+      <section className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
+        {/* Mobile & Tablet Quick Jump BAB Selector (< lg) */}
+        <div className="rounded-2xl border border-emerald-100 bg-white p-3.5 shadow-sm lg:hidden">
+          <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
+            <BookOpen className="h-3.5 w-3.5" />
+            Lompat Cepat ke BAB ({filteredChapters.length})
+          </label>
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) jumpToChapter(e.target.value);
+            }}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 focus:border-emerald-500 focus:bg-white focus:outline-none"
+          >
+            <option value="">-- Pilih BAB untuk langsung membaca --</option>
+            {filteredChapters.map((ch) => (
+              <option key={ch.id} value={ch.id}>
+                [{ch.docType}] {ch.bab} — {ch.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Sticky Table of Contents (Desktop) */}
         <aside className="hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:sticky lg:top-20 lg:col-span-4 lg:block">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">

@@ -562,7 +562,139 @@ export default function IplBillsManager({
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        {/* Mobile Card View (< md) — Zero horizontal scrolling */}
+        <div className="mt-4 space-y-3 md:hidden">
+          {filteredBills.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+              Belum ada tagihan IPL yang cocok dengan filter ini.
+            </p>
+          ) : (
+            filteredBills.map((b) => {
+              const meta = IPL_STATUS_META[b.status] || IPL_STATUS_META.belum_bayar;
+              const house = houseById.get(b.household_id);
+              const waUrl = b.status !== 'lunas' ? buildWhatsAppReminderUrl(b) : null;
+
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 text-xs shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900">
+                        {b.households?.house_code || house?.house_code || '-'}
+                      </p>
+                      <p className="truncate text-slate-600">
+                        {b.households?.head_of_family || house?.head_of_family}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badge}`}
+                    >
+                      {meta.label}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between rounded-xl bg-white px-3 py-2 ring-1 ring-slate-100">
+                    <div>
+                      <p className="font-bold text-slate-800">
+                        {formatPeriodMonth(b.period_month)}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        JT: {formatDate(b.due_date)}
+                      </p>
+                    </div>
+                    <p className="text-base font-extrabold text-emerald-800">
+                      {formatRupiah(b.amount)}
+                    </p>
+                  </div>
+
+                  {(b.payment_method || b.payment_reference || b.admin_notes) && (
+                    <div className="mt-2.5 text-[11px] text-slate-600">
+                      {(b.payment_method || b.payment_reference) && (
+                        <p className="font-medium text-slate-700">
+                          {[b.payment_method, b.payment_reference].filter(Boolean).join(': ')}
+                        </p>
+                      )}
+                      {b.admin_notes && (
+                        <p className="italic text-slate-500">Catatan: {b.admin_notes}</p>
+                      )}
+                    </div>
+                  )}
+
+                  {perms.canManageIplBills && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-3">
+                      {b.status !== 'lunas' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleQuickStatus(
+                                b.id,
+                                'lunas',
+                                b.payment_method || 'Transfer Bank / QRIS'
+                              )
+                            }
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-2 font-bold text-white"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Lunas Bank
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickStatus(b.id, 'lunas', 'Tunai')}
+                            className="flex-1 rounded-xl bg-amber-100 px-2.5 py-2 font-bold text-amber-900"
+                          >
+                            Lunas Tunai
+                          </button>
+                        </>
+                      )}
+                      {b.status === 'belum_bayar' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatus(b.id, 'tunggakan')}
+                          className="rounded-xl bg-rose-100 px-2.5 py-2 font-bold text-rose-700"
+                        >
+                          Tunggakan
+                        </button>
+                      )}
+                      {waUrl && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700"
+                          title="Kirim Pengingat WA"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(b)}
+                        className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600"
+                        title="Edit Tagihan"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBill(b)}
+                        className="rounded-xl border border-slate-200 bg-white p-2 text-rose-500"
+                        title="Hapus Tagihan"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table View (>= md) */}
+        <div className="mt-4 hidden overflow-x-auto md:block">
           <table className="w-full min-w-[820px] text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
@@ -743,7 +875,7 @@ export default function IplBillsManager({
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4 p-6 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">
                     Nominal Tagihan (Rp) *
@@ -769,7 +901,7 @@ export default function IplBillsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">Status Tagihan *</label>
                   <select
@@ -909,7 +1041,7 @@ export default function IplBillsManager({
                 </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">Bulan Mulai *</label>
                   <input
@@ -960,7 +1092,7 @@ export default function IplBillsManager({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">Status Awal</label>
                   <select

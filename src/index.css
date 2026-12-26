@@ -1,9 +1,29 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overflow-x: hidden;
   }
+
+  /* Prevent iOS Safari auto-zoom on focused form controls on small screens */
+  @media (max-width: 640px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='file']),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}
+
+/* Safe area helper for iPhone notch / Android gesture bar */
+.pb-safe {
+  padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
 }
 
 /* Custom subtle scrollbars */

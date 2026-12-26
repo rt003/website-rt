@@ -192,11 +192,11 @@ export default function App() {
         onSignOut={handleSignOut}
       />
 
-      {/* Toast Notification */}
+      {/* Toast Notification (lifted above mobile bottom navigation bar) */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm">
+        <div className="fixed bottom-20 left-4 right-4 z-50 sm:left-auto sm:right-5 sm:max-w-sm md:bottom-5">
           <div
-            className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-lg ${
+            className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-lg sm:text-sm ${
               toast.type === 'error'
                 ? 'border-rose-200 bg-rose-50 text-rose-800'
                 : 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -213,7 +213,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-3.5 pt-4 sm:px-6 sm:pt-6 lg:px-8">
         {publicLoading && !rtProfile ? (
           <div className="flex min-h-[50vh] items-center justify-center">
             <div className="text-center">
@@ -287,8 +287,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="mt-auto border-t border-emerald-100 bg-white">
+      {/* Footer (extra bottom padding on mobile so bottom navigation bar never overlaps) */}
+      <footer className="mt-auto border-t border-emerald-100 bg-white pb-20 md:pb-0">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 py-8 text-xs text-slate-500 sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <div>
             <p className="text-sm font-extrabold text-slate-900">

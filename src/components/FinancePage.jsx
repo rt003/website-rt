@@ -381,7 +381,84 @@ export default function FinancePage({
               </div>
             </div>
 
-            <div className="mt-5 overflow-x-auto">
+            {/* Mobile Transaction Cards (< md) */}
+            <div className="mt-4 space-y-3 md:hidden">
+              {filtered.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+                  Belum ada transaksi kas yang tercatat pada filter ini.
+                </p>
+              ) : (
+                filtered.map((row) => {
+                  const accMeta = getAccountMeta(row.account_type);
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-700">
+                            {formatDate(row.transaction_date)}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${accMeta.badge}`}
+                          >
+                            {accMeta.shortLabel}
+                          </span>
+                        </div>
+                        <span
+                          className={`shrink-0 text-sm font-extrabold ${
+                            row.type === 'pemasukan' ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {row.type === 'pemasukan' ? '+ ' : '- '}
+                          {formatRupiah(row.amount)}
+                        </span>
+                      </div>
+                      <div className="mt-2">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            row.type === 'pemasukan'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {row.category}
+                        </span>
+                        {row.ipl_bill_id && (
+                          <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                            <Sparkles className="h-2.5 w-2.5" />
+                            IPL
+                          </span>
+                        )}
+                        <p className="mt-1 text-slate-700">{row.description}</p>
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between border-t border-slate-200/70 pt-2">
+                        <span className="text-[11px] font-extrabold text-slate-900">
+                          Saldo:{' '}
+                          {formatRupiah(
+                            useAccountBalance ? row.accountRunningBalance : row.runningBalance
+                          )}
+                        </span>
+                        {row.receipt_path && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReceipt(row.receipt_path)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700"
+                          >
+                            <Paperclip className="h-3 w-3" />
+                            Lihat Nota
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop & Tablet Table (>= md) */}
+            <div className="mt-5 hidden overflow-x-auto md:block">
               <table className="w-full min-w-[740px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">

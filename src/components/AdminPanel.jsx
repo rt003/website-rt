@@ -36,6 +36,7 @@ import {
 import CashLedgerManager from './CashLedgerManager';
 import ResidentsManager from './ResidentsManager';
 import IplBillsManager from './IplBillsManager';
+import SecretariatManager from './SecretariatManager';
 
 export default function AdminPanel({
   user,
@@ -246,42 +247,6 @@ export default function AdminPanel({
     }
   };
 
-  // 6. Letters & Reports review
-  const handleUpdateLetter = async (letterId, status, letterNumber, adminNotes) => {
-    try {
-      const { error } = await supabase
-        .from('letter_requests')
-        .update({
-          status,
-          letter_number: letterNumber?.trim() || null,
-          admin_notes: adminNotes?.trim() || null,
-        })
-        .eq('id', letterId);
-      if (error) throw error;
-      onNotify?.('Status permohonan surat diperbarui.', 'success');
-      await loadAdminData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal memperbarui surat.', 'error');
-    }
-  };
-
-  const handleUpdateReport = async (reportId, status, adminResponse) => {
-    try {
-      const { error } = await supabase
-        .from('resident_reports')
-        .update({
-          status,
-          admin_response: adminResponse?.trim() || null,
-        })
-        .eq('id', reportId);
-      if (error) throw error;
-      onNotify?.('Tindak lanjut laporan warga disimpan.', 'success');
-      await loadAdminData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal memperbarui laporan.', 'error');
-    }
-  };
-
   const pendingLetters = letters.filter((l) => l.status === 'diajukan').length;
   const pendingBills = bills.filter((b) => b.status === 'menunggu_verifikasi').length;
   const newReports = reports.filter((r) => r.status === 'baru').length;
@@ -334,8 +299,8 @@ export default function AdminPanel({
   if (perms.canManageLetters || perms.canManageActivityReports) {
     tabs.push({
       id: 'layanan',
-      label: perms.canManageLetters ? 'Surat & Lapor' : 'Aspirasi',
-      subtitle: perms.canManageLetters ? 'Layanan Warga' : 'Kegiatan & Saran',
+      label: perms.canManageLetters ? 'Sekretariat' : 'Aspirasi',
+      subtitle: perms.canManageLetters ? 'Surat, Agenda & Kinerja' : 'Saran & Kinerja',
       icon: FileCheck2,
       badge: (perms.canManageLetters ? pendingLetters : 0) + newReports,
     });
@@ -845,176 +810,21 @@ export default function AdminPanel({
         />
       )}
 
-      {/* SUBTAB 6: SURAT & LAPORAN WARGA */}
+      {/* SUBTAB 6: SEKRETARIAT — PERMOHONAN SURAT, BUKU AGENDA, CETAK PDF, KINERJA & LAPORAN */}
       {subTab === 'layanan' && (perms.canManageLetters || perms.canManageActivityReports) && (
-        <div
-          className={`grid gap-6 ${
-            perms.canManageLetters ? 'lg:grid-cols-2' : 'lg:grid-cols-1'
-          }`}
-        >
-          {perms.canManageLetters && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-base font-extrabold text-slate-900">
-                Permohonan Surat Masuk ({letters.length})
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Wewenang Ketua RT & Sekretaris RT.
-              </p>
-              <div className="mt-4 space-y-4">
-                {letters.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">
-                    Belum ada permohonan surat dari warga.
-                  </p>
-                ) : (
-                  letters.map((l) => (
-                    <LetterAdminCard key={l.id} letter={l} onUpdate={handleUpdateLetter} />
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-
-          {perms.canManageActivityReports && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-base font-extrabold text-slate-900">
-                {perms.canManageAllReports
-                  ? `Laporan Tamu, Warga Baru & Aspirasi (${reports.length})`
-                  : `Aspirasi & Pengaduan Lingkungan (${reports.length})`}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {perms.canManageAllReports
-                  ? 'Seluruh laporan administratif, tamu menginap, dan aspirasi warga.'
-                  : 'Khusus aspirasi & pengaduan kegiatan lingkungan (laporan identitas tamu tetap dijaga kerahasiaannya pada Ketua RT & Sekretaris).'}
-              </p>
-              <div className="mt-4 space-y-4">
-                {reports.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">
-                    Belum ada laporan masuk.
-                  </p>
-                ) : (
-                  reports.map((r) => (
-                    <ReportAdminCard key={r.id} report={r} onUpdate={handleUpdateReport} />
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <SecretariatManager
+          user={user}
+          perms={perms}
+          rtProfile={rtProfile}
+          officials={officials}
+          households={households}
+          bills={bills}
+          letters={letters}
+          reports={reports}
+          onReloadAdmin={loadAdminData}
+          onNotify={onNotify}
+        />
       )}
-    </div>
-  );
-}
-
-function LetterAdminCard({ letter, onUpdate }) {
-  const [status, setStatus] = useState(letter.status);
-  const [letterNumber, setLetterNumber] = useState(letter.letter_number || '');
-  const [notes, setNotes] = useState(letter.admin_notes || '');
-  const meta = LETTER_STATUS_META[letter.status] || LETTER_STATUS_META.diajukan;
-
-  return (
-    <div className="rounded-2xl border border-slate-200 p-4 text-xs">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-sm font-bold text-slate-900">{letter.letter_type}</p>
-          <p className="text-slate-500">
-            Pemohon: <strong>{letter.applicant_name}</strong> ({letter.house_address}) •{' '}
-            {formatDate(letter.created_at)}
-          </p>
-        </div>
-        <span className={`rounded-full border px-2 py-0.5 font-bold ${meta.badge}`}>
-          {meta.label}
-        </span>
-      </div>
-      <p className="mt-2 text-sm text-slate-700">{letter.purpose}</p>
-
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5"
-        >
-          <option value="diajukan">Diajukan</option>
-          <option value="diproses">Sedang Diproses</option>
-          <option value="selesai">Selesai</option>
-          <option value="ditolak">Ditolak</option>
-        </select>
-        <input
-          type="text"
-          value={letterNumber}
-          onChange={(e) => setLetterNumber(e.target.value)}
-          placeholder="Nomor Surat (mis: 012/SP-RT003/XII/2026)"
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5"
-        />
-      </div>
-      <div className="mt-2 flex gap-2">
-        <input
-          type="text"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Catatan untuk warga (mis: surat siap diambil di Jl. Gitar E/11)"
-          className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
-        />
-        <button
-          type="button"
-          onClick={() => onUpdate(letter.id, status, letterNumber, notes)}
-          className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white hover:bg-teal-800"
-        >
-          Simpan
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ReportAdminCard({ report, onUpdate }) {
-  const [status, setStatus] = useState(report.status);
-  const [response, setResponse] = useState(report.admin_response || '');
-  const meta = REPORT_STATUS_META[report.status] || REPORT_STATUS_META.baru;
-
-  return (
-    <div className="rounded-2xl border border-slate-200 p-4 text-xs">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <span className="font-bold text-teal-700">
-            {REPORT_TYPE_LABELS[report.report_type] || report.report_type}
-          </span>
-          <p className="text-sm font-bold text-slate-900">{report.subject}</p>
-          <p className="text-slate-500">
-            Pelapor: <strong>{report.reporter_name}</strong> ({report.house_address}) •{' '}
-            {formatDate(report.created_at)}
-          </p>
-        </div>
-        <span className={`rounded-full border px-2 py-0.5 font-bold ${meta.badge}`}>
-          {meta.label}
-        </span>
-      </div>
-      <p className="mt-2 whitespace-pre-line text-sm text-slate-700">{report.details}</p>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5"
-        >
-          <option value="baru">Baru Masuk</option>
-          <option value="ditinjau">Sedang Ditinjau</option>
-          <option value="selesai">Selesai</option>
-        </select>
-        <input
-          type="text"
-          value={response}
-          onChange={(e) => setResponse(e.target.value)}
-          placeholder="Tanggapan pengurus untuk pelapor..."
-          className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
-        />
-        <button
-          type="button"
-          onClick={() => onUpdate(report.id, status, response)}
-          className="rounded-lg bg-teal-700 px-3 py-1.5 font-bold text-white hover:bg-teal-800"
-        >
-          Simpan
-        </button>
-      </div>
     </div>
   );
 }

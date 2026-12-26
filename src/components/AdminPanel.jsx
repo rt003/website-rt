@@ -661,6 +661,11 @@ export default function AdminPanel({
                 </tbody>
               </table>
             </div>
+            <p className="mt-3 rounded-xl bg-indigo-50 px-3.5 py-2 text-[11px] text-indigo-900">
+              <strong>Catatan:</strong> Peran khusus <strong>Administrator Sistem</strong>{' '}
+              memiliki akses penuh untuk keperluan pengembangan, konfigurasi, dan pemeliharaan
+              teknis website di luar 4 jabatan kepengurusan di atas.
+            </p>
           </div>
 
           {/* RT Profile Edit Form (Ketua RT / Sekretaris full, Bendahara bank/QRIS only) */}
@@ -1226,7 +1231,10 @@ export default function AdminPanel({
                         <td className="px-3 py-3">
                           <select
                             value={p.role}
-                            disabled={p.id === user.id}
+                            disabled={
+                              p.id === user.id ||
+                              (p.role === 'super_admin' && !perms.canAssignSuperAdmin)
+                            }
                             onChange={(e) =>
                               handleUpdateProfileAdmin(p.id, {
                                 role: e.target.value,
@@ -1237,6 +1245,9 @@ export default function AdminPanel({
                             className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold disabled:bg-slate-100"
                           >
                             <option value="warga">Warga RT 003</option>
+                            {perms.canAssignSuperAdmin && (
+                              <option value="super_admin">Administrator Sistem</option>
+                            )}
                             <option value="ketua_rt">Ketua RT</option>
                             <option value="sekretaris">Sekretaris RT</option>
                             <option value="bendahara">Bendahara RT</option>
@@ -1414,6 +1425,11 @@ export default function AdminPanel({
                 </tbody>
               </table>
             </div>
+            <p className="mt-3 rounded-xl bg-indigo-50 px-3.5 py-2 text-[11px] text-indigo-900">
+              <strong>Catatan:</strong> Peran khusus <strong>Administrator Sistem</strong>{' '}
+              memiliki akses penuh untuk keperluan pengembangan, konfigurasi, dan pemeliharaan
+              teknis website di luar 4 jabatan kepengurusan di atas.
+            </p>
           </div>
         </div>
       )}

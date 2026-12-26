@@ -1,4 +1,5 @@
 export const PENGURUS_ROLES = [
+  'super_admin',
   'ketua_rt',
   'sekretaris',
   'bendahara',
@@ -11,6 +12,13 @@ export const ROLE_META = {
     shortLabel: 'Warga',
     badge: 'bg-slate-100 text-slate-700 border-slate-200',
     scope: 'Akses informasi publik, Kas RT (jika terverifikasi), dan Portal Warga pribadi.',
+  },
+  super_admin: {
+    label: 'Administrator Sistem',
+    shortLabel: 'Admin Sistem',
+    badge: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+    scope:
+      'Akses penuh pengembang & pemeliharaan sistem: seluruh modul publik, administrasi, keuangan/IPL, verifikasi warga, serta penetapan seluruh jabatan pengurus.',
   },
   ketua_rt: {
     label: 'Ketua RT',
@@ -51,14 +59,16 @@ export function getRoleMeta(role) {
 }
 
 export function getPermissions(role) {
+  const isSuperAdmin = role === 'super_admin';
   const isKetua = role === 'ketua_rt';
   const isSekretaris = role === 'sekretaris';
   const isBendahara = role === 'bendahara';
   const isSeksi = role === 'seksi_kegiatan';
-  const isPengurus = isKetua || isSekretaris || isBendahara || isSeksi;
+  const isPengurus = isSuperAdmin || isKetua || isSekretaris || isBendahara || isSeksi;
 
   return {
     role: role || 'warga',
+    isSuperAdmin,
     isPengurus,
     isKetua,
     isSekretaris,
@@ -66,29 +76,30 @@ export function getPermissions(role) {
     isSeksi,
 
     // Profil RT & Statistik
-    canEditRtProfile: isKetua || isSekretaris,
-    canEditBankInfo: isKetua || isSekretaris || isBendahara,
+    canEditRtProfile: isSuperAdmin || isKetua || isSekretaris,
+    canEditBankInfo: isSuperAdmin || isKetua || isSekretaris || isBendahara,
 
     // Pengumuman & Agenda
-    canManageAnnouncements: isKetua || isSekretaris || isSeksi,
+    canManageAnnouncements: isSuperAdmin || isKetua || isSekretaris || isSeksi,
 
     // Buku Kas RT
     canViewCashLedger: isPengurus,
-    canManageCashLedger: isKetua || isBendahara,
+    canManageCashLedger: isSuperAdmin || isKetua || isBendahara,
 
     // Data Rumah / KK & Akun Warga
-    canViewHouseholds: isKetua || isSekretaris || isBendahara,
-    canManageHouseholds: isKetua || isSekretaris,
-    canManageAccounts: isKetua || isSekretaris,
+    canViewHouseholds: isSuperAdmin || isKetua || isSekretaris || isBendahara,
+    canManageHouseholds: isSuperAdmin || isKetua || isSekretaris,
+    canManageAccounts: isSuperAdmin || isKetua || isSekretaris,
+    canAssignSuperAdmin: isSuperAdmin,
 
     // Tagihan & Verifikasi IPL
-    canViewIplBills: isKetua || isBendahara || isSekretaris,
-    canManageIplBills: isKetua || isBendahara,
+    canViewIplBills: isSuperAdmin || isKetua || isBendahara || isSekretaris,
+    canManageIplBills: isSuperAdmin || isKetua || isBendahara,
 
     // Surat & Laporan Warga
-    canManageLetters: isKetua || isSekretaris,
-    canManageAllReports: isKetua || isSekretaris,
-    canManageActivityReports: isKetua || isSekretaris || isSeksi,
+    canManageLetters: isSuperAdmin || isKetua || isSekretaris,
+    canManageAllReports: isSuperAdmin || isKetua || isSekretaris,
+    canManageActivityReports: isSuperAdmin || isKetua || isSekretaris || isSeksi,
   };
 }
 

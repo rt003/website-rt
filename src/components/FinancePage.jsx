@@ -1,14 +1,19 @@
 import { useMemo, useState } from 'react';
 import {
   Wallet,
-  TrendingUp,
-  TrendingDown,
+  Banknote,
+  Landmark,
   Lock,
   Info,
   CreditCard,
   ArrowRight,
   Clock,
   ShieldCheck,
+  Download,
+  Printer,
+  Paperclip,
+  ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import {
   IPL_TARIFFS,
@@ -16,33 +21,59 @@ import {
   formatPeriodMonth,
   formatRupiah,
 } from '../utils/format';
+import {
+  computeCategoryBreakdown,
+  computeLedgerWithRunningBalance,
+  exportCashLedgerToCsv,
+  getAccountMeta,
+  openCashReceipt,
+  printCashReport,
+} from '../utils/cash';
 
 export default function FinancePage({
   rtProfile,
+  officials,
   cashLedger,
-  cashSummary,
   user,
   canViewCash,
   onNavigate,
   onOpenAuth,
+  onNotify,
 }) {
   const [typeFilter, setTypeFilter] = useState('all');
   const [periodFilter, setPeriodFilter] = useState('all');
+  const [accountFilter, setAccountFilter] = useState('all');
+
+  const { rowsDesc, summary } = useMemo(
+    () => computeLedgerWithRunningBalance(cashLedger),
+    [cashLedger]
+  );
 
   const periods = useMemo(() => {
-    const unique = Array.from(new Set(cashLedger.map((r) => r.period_month))).sort(
-      (a, b) => (a < b ? 1 : -1)
+    return Array.from(new Set(rowsDesc.map((r) => r.period_month))).sort((a, b) =>
+      a < b ? 1 : -1
     );
-    return unique;
-  }, [cashLedger]);
+  }, [rowsDesc]);
 
   const filtered = useMemo(() => {
-    return cashLedger.filter((row) => {
+    return rowsDesc.filter((row) => {
       if (typeFilter !== 'all' && row.type !== typeFilter) return false;
       if (periodFilter !== 'all' && row.period_month !== periodFilter) return false;
+      if (accountFilter !== 'all' && row.account_type !== accountFilter) return false;
       return true;
     });
-  }, [cashLedger, typeFilter, periodFilter]);
+  }, [rowsDesc, typeFilter, periodFilter, accountFilter]);
+
+  const breakdown = useMemo(() => computeCategoryBreakdown(filtered), [filtered]);
+  const useAccountBalance = accountFilter !== 'all';
+
+  const handleOpenReceipt = async (path) => {
+    try {
+      await openCashReceipt(path);
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal membuka lampiran bukti nota.', 'error');
+    }
+  };
 
   return (
     <div className="space-y-8 pb-12">
@@ -56,9 +87,10 @@ export default function FinancePage({
           Laporan Kas RT & Ketentuan Iuran IPL
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Demi menjaga keamanan informasi internal lingkungan, saldo dan buku kas RT 003 hanya
-          dapat diakses oleh <strong>warga RT 003 yang telah login dan diverifikasi Pengurus</strong>.
-          Ketentuan umum tarif IPL (ART Pasal 4) tetap disajikan di bagian bawah halaman ini.
+          Demi menjaga keamanan informasi internal lingkungan, saldo (Kas Tunai & Rekening
+          Bank/QRIS) serta buku kas RT 003 hanya dapat diakses oleh{' '}
+          <strong>warga RT 003 yang telah login dan diverifikasi Pengurus</strong>. Ketentuan
+          umum tarif IPL (ART Pasal 4) tetap disajikan di bagian bawah halaman ini.
         </p>
 
         {/* Private Gate or Verified KPI Cards */}
@@ -74,8 +106,9 @@ export default function FinancePage({
                     Saldo & Buku Kas RT Dilindungi (Khusus Warga RT 003)
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Silakan masuk dengan akun warga RT 003 Anda untuk melihat laporan saldo,
-                    pemasukan, pengeluaran kas RT, serta status tagihan IPL pribadi Anda.
+                    Silakan masuk dengan akun warga RT 003 Anda untuk melihat laporan saldo
+                    Kas Tunai & Rekening Bank, rekap kategori, bukti nota, serta status tagihan
+                    IPL pribadi Anda.
                   </p>
                 </div>
               </div>
@@ -130,45 +163,56 @@ export default function FinancePage({
               <span>Akses Terverifikasi — Warga / Pengurus RT 003</span>
             </div>
             <div className="grid gap-4 md:grid-cols-3">
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wide text-emerald-700">
-                    Total Pemasukan Kas
+                  <span className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                    Saldo Kas Tunai
                   </span>
-                  <TrendingUp className="h-5 w-5 text-emerald-600" />
+                  <Banknote className="h-5 w-5 text-amber-700" />
                 </div>
-                <p className="mt-2 text-2xl font-extrabold text-emerald-900">
-                  {formatRupiah(cashSummary.income)}
+                <p className="mt-2 text-2xl font-extrabold text-amber-950">
+                  {formatRupiah(summary.tunaiBalance)}
+                </p>
+                <p className="mt-1 text-[11px] text-amber-800">
+                  Masuk {formatRupiah(summary.tunaiIncome)} • Keluar{' '}
+                  {formatRupiah(summary.tunaiExpense)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5">
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wide text-rose-700">
-                    Total Pengeluaran Kas
+                  <span className="text-xs font-bold uppercase tracking-wide text-sky-800">
+                    Saldo Rekening Bank / QRIS
                   </span>
-                  <TrendingDown className="h-5 w-5 text-rose-600" />
+                  <Landmark className="h-5 w-5 text-sky-700" />
                 </div>
-                <p className="mt-2 text-2xl font-extrabold text-rose-900">
-                  {formatRupiah(cashSummary.expense)}
+                <p className="mt-2 text-2xl font-extrabold text-sky-950">
+                  {formatRupiah(summary.bankBalance)}
+                </p>
+                <p className="mt-1 text-[11px] text-sky-800">
+                  Masuk {formatRupiah(summary.bankIncome)} • Keluar{' '}
+                  {formatRupiah(summary.bankExpense)}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-teal-200 bg-gradient-to-br from-emerald-700 to-teal-700 p-5 text-white shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wide text-emerald-100">
-                    Saldo Kas RT Saat Ini
+                    Total Saldo Kas RT
                   </span>
                   <Wallet className="h-5 w-5 text-emerald-200" />
                 </div>
-                <p className="mt-2 text-2xl font-extrabold">{formatRupiah(cashSummary.balance)}</p>
+                <p className="mt-2 text-2xl font-extrabold">{formatRupiah(summary.balance)}</p>
+                <p className="mt-1 text-[11px] text-emerald-100">
+                  Masuk {formatRupiah(summary.income)} • Keluar {formatRupiah(summary.expense)}
+                </p>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Verified-Only: Cash Ledger Table & Personal IPL CTA */}
+      {/* Verified-Only: Category Recap + Cash Ledger Table */}
       {canViewCash && (
         <>
           <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/80 p-5 sm:flex-row sm:items-center">
@@ -196,11 +240,105 @@ export default function FinancePage({
             </button>
           </div>
 
+          {/* Rekap per Kategori */}
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  Buku Kas Internal RT 003 (Agregat)
+                  Rekapitulasi per Pos Pemasukan & Pengeluaran
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Mengikuti 4 pos pemasukan & 12 pos pengeluaran rutin RT 003 / RW 06
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportCashLedgerToCsv({
+                      rows: filtered,
+                      overallSummary: summary,
+                      periodFilter,
+                      accountFilter,
+                    });
+                    onNotify?.('File Excel (CSV) Laporan Kas berhasil diunduh.', 'success');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Unduh Excel (CSV)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      printCashReport({
+                        rows: filtered,
+                        overallSummary: summary,
+                        periodFilter,
+                        accountFilter,
+                        rtProfile,
+                        officials,
+                      });
+                    } catch (err) {
+                      onNotify?.(err.message, 'error');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Cetak / PDF
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-5 grid gap-5 md:grid-cols-2">
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-emerald-800">
+                  Pemasukan Rutin ({formatRupiah(breakdown.periodIncome)})
+                </h3>
+                <div className="mt-2.5 space-y-1.5">
+                  {breakdown.incomeBreakdown.map((item) => (
+                    <div
+                      key={item.category}
+                      className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-xs shadow-2xs"
+                    >
+                      <span className="text-slate-700">{item.category}</span>
+                      <span className="font-bold text-emerald-800">
+                        {formatRupiah(item.total)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-rose-100 bg-rose-50/30 p-4">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-rose-800">
+                  Pengeluaran Rutin ({formatRupiah(breakdown.periodExpense)})
+                </h3>
+                <div className="mt-2.5 max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                  {breakdown.expenseBreakdown.map((item) => (
+                    <div
+                      key={item.category}
+                      className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-xs shadow-2xs"
+                    >
+                      <span className="truncate pr-2 text-slate-700">{item.category}</span>
+                      <span className="whitespace-nowrap font-bold text-rose-800">
+                        {formatRupiah(item.total)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Buku Kas Table */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Buku Kas Internal RT 003 & Saldo Berjalan
                 </h2>
                 <p className="text-xs text-slate-500">
                   Hanya tampil bagi warga RT 003 terverifikasi & Pengurus RT
@@ -211,7 +349,7 @@ export default function FinancePage({
                 <select
                   value={periodFilter}
                   onChange={(e) => setPeriodFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
                 >
                   <option value="all">Semua Periode</option>
                   {periods.map((p) => (
@@ -222,9 +360,19 @@ export default function FinancePage({
                 </select>
 
                 <select
+                  value={accountFilter}
+                  onChange={(e) => setAccountFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  <option value="all">Semua Akun Kas</option>
+                  <option value="kas_tunai">Kas Tunai</option>
+                  <option value="rekening_bank">Rekening Bank / QRIS</option>
+                </select>
+
+                <select
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
                 >
                   <option value="all">Semua Jenis</option>
                   <option value="pemasukan">Pemasukan</option>
@@ -234,50 +382,91 @@ export default function FinancePage({
             </div>
 
             <div className="mt-5 overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[740px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">
-                    <th className="px-4 py-3">Tanggal</th>
+                    <th className="px-4 py-3">Tanggal & Akun</th>
                     <th className="px-4 py-3">Kategori</th>
                     <th className="px-4 py-3">Uraian Transaksi</th>
                     <th className="px-4 py-3 text-right">Nominal</th>
+                    <th className="px-4 py-3 text-right">
+                      {useAccountBalance ? 'Saldo Akun' : 'Saldo Berjalan'}
+                    </th>
+                    <th className="px-4 py-3 text-right">Nota</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
-                        Belum ada transaksi pada filter yang dipilih.
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        Belum ada transaksi kas yang tercatat pada filter ini.
                       </td>
                     </tr>
                   ) : (
-                    filtered.map((row) => (
-                      <tr key={row.id} className="hover:bg-emerald-50/40">
-                        <td className="whitespace-nowrap px-4 py-3 text-xs font-medium text-slate-600">
-                          {formatDate(row.transaction_date)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                              row.type === 'pemasukan'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-rose-100 text-rose-800'
+                    filtered.map((row) => {
+                      const accMeta = getAccountMeta(row.account_type);
+                      return (
+                        <tr key={row.id} className="hover:bg-emerald-50/40">
+                          <td className="whitespace-nowrap px-4 py-3 text-xs">
+                            <p className="font-semibold text-slate-700">
+                              {formatDate(row.transaction_date)}
+                            </p>
+                            <span
+                              className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${accMeta.badge}`}
+                            >
+                              {accMeta.shortLabel}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                row.type === 'pemasukan'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {row.category}
+                            </span>
+                            {row.ipl_bill_id && (
+                              <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                IPL
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-700">{row.description}</td>
+                          <td
+                            className={`whitespace-nowrap px-4 py-3 text-right text-xs font-extrabold ${
+                              row.type === 'pemasukan' ? 'text-emerald-700' : 'text-rose-700'
                             }`}
                           >
-                            {row.category}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">{row.description}</td>
-                        <td
-                          className={`whitespace-nowrap px-4 py-3 text-right font-bold ${
-                            row.type === 'pemasukan' ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
-                        >
-                          {row.type === 'pemasukan' ? '+ ' : '- '}
-                          {formatRupiah(row.amount)}
-                        </td>
-                      </tr>
-                    ))
+                            {row.type === 'pemasukan' ? '+ ' : '- '}
+                            {formatRupiah(row.amount)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right text-xs font-extrabold text-slate-900">
+                            {formatRupiah(
+                              useAccountBalance
+                                ? row.accountRunningBalance
+                                : row.runningBalance
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            {row.receipt_path ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenReceipt(row.receipt_path)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 hover:bg-sky-100"
+                              >
+                                <Paperclip className="h-3.5 w-3.5" />
+                                <ExternalLink className="h-3 w-3" />
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-300">-</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

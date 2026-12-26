@@ -245,12 +245,13 @@ export default function App() {
             {activeTab === 'keuangan' && (
               <FinancePage
                 rtProfile={rtProfile}
+                officials={officials}
                 cashLedger={cashLedger}
-                cashSummary={cashSummary}
                 user={session?.user || null}
                 canViewCash={canViewCash}
                 onNavigate={navigate}
                 onOpenAuth={(mode) => setAuthModalMode(mode)}
+                onNotify={notify}
               />
             )}
 
@@ -274,6 +275,7 @@ export default function App() {
                 user={session?.user || null}
                 profile={profile}
                 rtProfile={rtProfile}
+                officials={officials}
                 announcements={announcements}
                 cashLedger={cashLedger}
                 cashSummary={cashSummary}

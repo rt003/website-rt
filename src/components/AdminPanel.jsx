@@ -33,11 +33,13 @@ import {
   getPermissions,
   getRoleMeta,
 } from '../utils/roles';
+import CashLedgerManager from './CashLedgerManager';
 
 export default function AdminPanel({
   user,
   profile,
   rtProfile,
+  officials,
   announcements,
   cashLedger,
   cashSummary,
@@ -77,14 +79,6 @@ export default function AdminPanel({
     event_date: '',
     event_location: '',
     is_pinned: false,
-  });
-
-  const [ledgerForm, setLedgerForm] = useState({
-    transaction_date: new Date().toISOString().slice(0, 10),
-    type: 'pemasukan',
-    category: 'Kolektif Iuran IPL',
-    description: '',
-    amount: '',
   });
 
   const [newHouseForm, setNewHouseForm] = useState({
@@ -261,47 +255,6 @@ export default function AdminPanel({
     }
   };
 
-  // 3. Cash Ledger CRUD (Ketua RT & Bendahara ONLY)
-  const handleAddLedger = async (e) => {
-    e.preventDefault();
-    try {
-      const amt = Number(ledgerForm.amount);
-      if (!amt || amt <= 0) throw new Error('Nominal harus lebih dari 0.');
-      const { error } = await supabase.from('cash_ledger').insert({
-        transaction_date: ledgerForm.transaction_date,
-        type: ledgerForm.type,
-        category: ledgerForm.category.trim(),
-        description: ledgerForm.description.trim(),
-        amount: amt,
-        period_month: ledgerForm.transaction_date.slice(0, 7),
-        created_by: user.id,
-      });
-      if (error) throw error;
-      setLedgerForm({
-        transaction_date: new Date().toISOString().slice(0, 10),
-        type: 'pemasukan',
-        category: 'Kolektif Iuran IPL',
-        description: '',
-        amount: '',
-      });
-      await onRefreshPublic?.();
-      onNotify?.('Transaksi kas RT berhasil dicatat.', 'success');
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal mencatat transaksi kas.', 'error');
-    }
-  };
-
-  const handleDeleteLedger = async (id) => {
-    try {
-      const { error } = await supabase.from('cash_ledger').delete().eq('id', id);
-      if (error) throw error;
-      await onRefreshPublic?.();
-      onNotify?.('Transaksi kas dihapus.', 'success');
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus transaksi.', 'error');
-    }
-  };
-
   // 4. Households & Profiles management
   const handleAddHousehold = async (e) => {
     e.preventDefault();
@@ -397,7 +350,7 @@ export default function AdminPanel({
     }
   };
 
-  const handleUpdateBillStatus = async (billId, newStatus) => {
+  const handleUpdateBillStatus = async (billId, newStatus, paymentMethod = null) => {
     try {
       const payload = {
         status: newStatus,
@@ -405,14 +358,19 @@ export default function AdminPanel({
       };
       if (newStatus === 'lunas') {
         payload.paid_at = new Date().toISOString();
+        if (paymentMethod) {
+          payload.payment_method = paymentMethod;
+        }
       }
       const { error } = await supabase.from('ipl_bills').update(payload).eq('id', billId);
       if (error) throw error;
       onNotify?.(
-        `Status tagihan diperbarui menjadi "${IPL_STATUS_META[newStatus]?.label}".`,
+        newStatus === 'lunas'
+          ? 'Tagihan diverifikasi Lunas & otomatis tercatat di Buku Kas RT (Iuran Warga).'
+          : `Status tagihan diperbarui menjadi "${IPL_STATUS_META[newStatus]?.label}".`,
         'success'
       );
-      await loadAdminData();
+      await Promise.all([loadAdminData(), onRefreshPublic?.()]);
     } catch (err) {
       onNotify?.(err.message || 'Gagal memperbarui status tagihan.', 'error');
     }
@@ -923,125 +881,16 @@ export default function AdminPanel({
 
       {/* SUBTAB 3: BUKU KAS RT (Write: Bendahara & Ketua RT ONLY; Read: all pengurus) */}
       {subTab === 'kas' && perms.canViewCashLedger && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {perms.canManageCashLedger ? (
-            <form
-              onSubmit={handleAddLedger}
-              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
-            >
-              <h2 className="text-lg font-extrabold text-slate-900">Catat Transaksi Kas RT</h2>
-              <p className="text-xs text-slate-500">
-                Wewenang khusus <strong>Bendahara RT</strong> & <strong>Ketua RT</strong>.
-                Tampil bagi warga RT 003 terverifikasi secara agregat.
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="date"
-                  required
-                  value={ledgerForm.transaction_date}
-                  onChange={(e) =>
-                    setLedgerForm({ ...ledgerForm, transaction_date: e.target.value })
-                  }
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-                <select
-                  value={ledgerForm.type}
-                  onChange={(e) => setLedgerForm({ ...ledgerForm, type: e.target.value })}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="pemasukan">Pemasukan (+)</option>
-                  <option value="pengeluaran">Pengeluaran (-)</option>
-                </select>
-              </div>
-              <input
-                type="text"
-                required
-                value={ledgerForm.category}
-                onChange={(e) => setLedgerForm({ ...ledgerForm, category: e.target.value })}
-                placeholder="Kategori (mis: Kolektif Iuran IPL, Iuran RW 06, Kebersihan)"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                required
-                min={1000}
-                value={ledgerForm.amount}
-                onChange={(e) => setLedgerForm({ ...ledgerForm, amount: e.target.value })}
-                placeholder="Nominal Rupiah (contoh: 1800000)"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-              <textarea
-                rows={3}
-                required
-                value={ledgerForm.description}
-                onChange={(e) => setLedgerForm({ ...ledgerForm, description: e.target.value })}
-                placeholder="Uraian transaksi kas RT"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
-              >
-                <Plus className="h-4 w-4" />
-                Simpan Transaksi Kas
-              </button>
-            </form>
-          ) : (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-6 lg:col-span-4">
-              <div className="flex items-center gap-2 text-amber-900">
-                <Lock className="h-5 w-5" />
-                <h2 className="text-base font-extrabold">Mode Pantau Saja</h2>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-amber-900">
-                Sesuai pembagian tugas AD Pasal 11, pencatatan dan penghapusan transaksi Buku
-                Kas RT merupakan kewenangan <strong>Bendahara RT</strong> dan{' '}
-                <strong>Ketua RT</strong>. Peran Anda (<strong>{roleMeta.label}</strong>) dapat
-                memantau seluruh riwayat kas di samping.
-              </p>
-            </div>
-          )}
-
-          <div
-            className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${
-              perms.canManageCashLedger ? 'lg:col-span-7' : 'lg:col-span-8'
-            }`}
-          >
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Riwayat Buku Kas ({cashLedger.length})
-            </h2>
-            <div className="mt-4 divide-y divide-slate-100">
-              {cashLedger.map((c) => (
-                <div key={c.id} className="flex items-center justify-between gap-3 py-3">
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{c.description}</p>
-                    <p className="text-xs text-slate-500">
-                      {formatDate(c.transaction_date)} • {c.category}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`whitespace-nowrap text-sm font-extrabold ${
-                        c.type === 'pemasukan' ? 'text-emerald-700' : 'text-rose-700'
-                      }`}
-                    >
-                      {c.type === 'pemasukan' ? '+' : '-'} {formatRupiah(c.amount)}
-                    </span>
-                    {perms.canManageCashLedger && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLedger(c.id)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Hapus Transaksi"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <CashLedgerManager
+          user={user}
+          perms={perms}
+          roleMeta={roleMeta}
+          rtProfile={rtProfile}
+          officials={officials}
+          cashLedger={cashLedger}
+          onRefreshPublic={onRefreshPublic}
+          onNotify={onNotify}
+        />
       )}
 
       {/* SUBTAB 4: WARGA, UNIT RUMAH & PENETAPAN JABATAN */}
@@ -1395,22 +1244,41 @@ export default function AdminPanel({
                           </td>
                           {perms.canManageIplBills && (
                             <td className="px-3 py-3 text-right">
-                              <div className="inline-flex gap-1.5">
+                              <div className="inline-flex flex-wrap justify-end gap-1">
                                 {b.status !== 'lunas' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateBillStatus(b.id, 'lunas')}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
-                                  >
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                    Lunas
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateBillStatus(
+                                          b.id,
+                                          'lunas',
+                                          b.payment_method || 'Transfer Bank / QRIS'
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700"
+                                      title="Verifikasi Lunas (masuk Rekening Bank / QRIS sesuai metode bayar)"
+                                    >
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      Lunas Bank
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateBillStatus(b.id, 'lunas', 'Tunai')
+                                      }
+                                      className="rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-800 hover:bg-amber-200"
+                                      title="Verifikasi Lunas via Tunai (masuk Kas Tunai)"
+                                    >
+                                      Lunas Tunai
+                                    </button>
+                                  </>
                                 )}
                                 {b.status !== 'tunggakan' && b.status !== 'lunas' && (
                                   <button
                                     type="button"
                                     onClick={() => handleUpdateBillStatus(b.id, 'tunggakan')}
-                                    className="rounded-lg bg-rose-100 px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-200"
+                                    className="rounded-lg bg-rose-100 px-2 py-1 font-bold text-rose-700 hover:bg-rose-200"
                                   >
                                     Tunggakan
                                   </button>

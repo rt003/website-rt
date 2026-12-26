@@ -1,4 +1,5 @@
-import { formatDate, formatPeriodMonth } from './format';
+import { supabase } from '../lib/supabase';
+import { OCCUPANCY_LABELS, formatDate, formatPeriodMonth } from './format';
 
 export const RELIGIONS = [
   'Islam',
@@ -65,6 +66,158 @@ export function maskNik(nik) {
   const clean = String(nik).replace(/\D/g, '');
   if (clean.length <= 6) return clean;
   return `${clean.slice(0, 6)}••••••${clean.slice(-4)}`;
+}
+
+export function calculateMemberAge(birthDate, birthYear = null) {
+  if (birthDate) {
+    const dob = new Date(`${birthDate}T00:00:00Z`);
+    if (!Number.isNaN(dob.getTime())) {
+      const now = new Date();
+      let age = now.getUTCFullYear() - dob.getUTCFullYear();
+      const m = now.getUTCMonth() - dob.getUTCMonth();
+      if (m < 0 || (m === 0 && now.getUTCDate() < dob.getUTCDate())) age -= 1;
+      return age;
+    }
+  }
+  if (birthYear) {
+    return new Date().getFullYear() - Number(birthYear);
+  }
+  return null;
+}
+
+export const DEMOGRAPHIC_FILTERS = [
+  { id: 'all', label: 'Semua Aktif' },
+  { id: 'ktp_rt003', label: 'KTP RT 003 (Tetap)' },
+  { id: 'ktp_luar', label: 'KTP Luar / Kontrak' },
+  { id: 'dpt', label: 'DPT Pemilihan RT (ART Psl 12)' },
+  { id: 'lansia', label: 'Lansia (≥60 th)' },
+  { id: 'anak', label: 'Anak & Balita (≤12 th)' },
+];
+
+export function matchesDemographicFilter(member, filterId) {
+  if (!member || member.status !== 'aktif') return false;
+  if (!filterId || filterId === 'all') return true;
+  const age = calculateMemberAge(member.birth_date, member.birth_year);
+  const married =
+    member.marital_status &&
+    member.marital_status.toLowerCase() !== 'belum kawin';
+
+  switch (filterId) {
+    case 'ktp_rt003':
+      return member.is_resident_ktp === true;
+    case 'ktp_luar':
+      return member.is_resident_ktp === false;
+    case 'dpt':
+      // ART Pasal 12: Warga Tetap (KTP/KK setempat), usia >= 17 atau sudah menikah
+      return member.is_resident_ktp === true && ((age !== null && age >= 17) || Boolean(married));
+    case 'lansia':
+      return age !== null && age >= 60;
+    case 'anak':
+      return age !== null && age <= 12;
+    default:
+      return true;
+  }
+}
+
+export async function uploadKkDocument(file, householdId) {
+  if (!file || !householdId) return null;
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Ukuran file scan/foto KK maksimal 5 MB.');
+  }
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('Format file KK harus JPG, PNG, WEBP, atau PDF.');
+  }
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${householdId}/kk-${Date.now()}.${ext}`;
+
+  const { error } = await supabase.storage.from('kk-documents').upload(path, file, {
+    cacheControl: '3600',
+    upsert: true,
+    contentType: file.type,
+  });
+  if (error) throw error;
+  return path;
+}
+
+export async function openKkDocument(path) {
+  if (!path) return;
+  const { data, error } = await supabase.storage
+    .from('kk-documents')
+    .createSignedUrl(path, 300);
+  if (error) throw error;
+  if (data?.signedUrl) {
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+  }
+}
+
+export function exportBukuIndukCsv(households, members, filterLabel = 'Semua') {
+  const houseMap = new Map((households || []).map((h) => [h.id, h]));
+  const header = [
+    'Unit Rumah',
+    'No. KK',
+    'Status Hunian',
+    'Pemilik Rumah',
+    'Penanggung IPL',
+    'No. HP Penghuni',
+    'Nama Lengkap',
+    'NIK',
+    'L/P',
+    'Tempat Lahir',
+    'Tanggal Lahir',
+    'Usia (Th)',
+    'Agama',
+    'Pendidikan',
+    'Pekerjaan',
+    'Gol. Darah',
+    'Status Perkawinan',
+    'Hubungan KK',
+    'Kewarganegaraan',
+    'KTP RT 003',
+    'Status Domisili',
+  ];
+
+  const rows = (members || []).map((m) => {
+    const h = houseMap.get(m.household_id);
+    const age = calculateMemberAge(m.birth_date, m.birth_year);
+    return [
+      h?.house_code || '-',
+      h?.kk_number || '-',
+      OCCUPANCY_LABELS[h?.occupancy_status] || h?.occupancy_status || '-',
+      h?.owner_name || h?.head_of_family || '-',
+      IPL_PAYER_LABELS[h?.ipl_payer] || 'Penghuni',
+      h?.phone || '-',
+      m.full_name,
+      m.nik || '-',
+      m.gender,
+      m.birth_place || '-',
+      m.birth_date || m.birth_year || '-',
+      age ?? '-',
+      m.religion || '-',
+      m.education || '-',
+      m.occupation || '-',
+      m.blood_type || '-',
+      m.marital_status || '-',
+      m.relation || '-',
+      m.citizenship || 'WNI',
+      m.is_resident_ktp ? 'YA' : 'TIDAK',
+      m.status || 'aktif',
+    ];
+  });
+
+  const csv = [header, ...rows]
+    .map((r) => r.map(escapeCsvCell).join(','))
+    .join('\r\n');
+  const slug = filterLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Buku-Induk-RT003-${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export function isEligibleForActivation(member) {

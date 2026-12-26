@@ -14,6 +14,9 @@ import {
   Edit3,
   ShieldCheck,
   Clock,
+  FileImage,
+  Upload,
+  ExternalLink,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -37,7 +40,10 @@ import {
   MARITAL_STATUSES,
   RELIGIONS,
   maskNik,
+  openKkDocument,
+  uploadKkDocument,
 } from '../utils/residents';
+import { getPermissions } from '../utils/roles';
 
 export default function CitizenPortal({
   user,
@@ -47,8 +53,10 @@ export default function CitizenPortal({
   onRefreshProfile,
   onNotify,
 }) {
+  const perms = getPermissions(profile?.role);
   const [subTab, setSubTab] = useState('keluarga');
   const [loading, setLoading] = useState(false);
+  const [uploadingKk, setUploadingKk] = useState(false);
 
   const [household, setHousehold] = useState(null);
   const [ownedRentals, setOwnedRentals] = useState([]);
@@ -363,6 +371,34 @@ export default function CitizenPortal({
     }
   };
 
+  const handleUploadMyKk = async (file) => {
+    if (!file || !household) return;
+    setUploadingKk(true);
+    try {
+      const path = await uploadKkDocument(file, household.id);
+      const { error } = await supabase
+        .from('households')
+        .update({ kk_document_path: path })
+        .eq('id', household.id);
+      if (error) throw error;
+      onNotify?.('Arsip scan/foto Kartu Keluarga berhasil diunggah secara privat.', 'success');
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengunggah file KK.', 'error');
+    } finally {
+      setUploadingKk(false);
+    }
+  };
+
+  const handleOpenMyKk = async () => {
+    if (!household?.kk_document_path) return;
+    try {
+      await openKkDocument(household.kk_document_path);
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal membuka arsip KK.', 'error');
+    }
+  };
+
   const handleDeleteMember = async (id) => {
     try {
       const { error } = await supabase.from('family_members').delete().eq('id', id);
@@ -631,6 +667,50 @@ export default function CitizenPortal({
                     <dd className="text-slate-700">{household.notes}</dd>
                   </div>
                 )}
+
+                {/* Arsip Scan/Foto KK Privat */}
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3.5">
+                  <p className="text-xs font-bold text-emerald-900">
+                    Arsip Digital Kartu Keluarga (Privat)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Hanya dapat dilihat oleh keluarga Anda & Ketua RT / Sekretaris (sesuai ART
+                    Pasal 1).
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {household.kk_document_path && (
+                      <button
+                        type="button"
+                        onClick={handleOpenMyKk}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-sky-800 ring-1 ring-sky-200 hover:bg-sky-50"
+                      >
+                        <FileImage className="h-3.5 w-3.5" />
+                        Lihat Scan KK
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                    )}
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>
+                        {uploadingKk
+                          ? 'Mengunggah...'
+                          : household.kk_document_path
+                          ? 'Ganti Scan KK'
+                          : 'Unggah Scan/Foto KK'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleUploadMyKk(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
               </dl>
             ) : (
               <form onSubmit={handleSaveHousehold} className="mt-4 space-y-3">
@@ -990,18 +1070,26 @@ export default function CitizenPortal({
                             {m.blood_type || '-'} • {m.citizenship || 'WNI'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMember(m.id)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Hapus"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {perms.canManageHouseholds && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMember(m.id)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Hapus"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     ))
                   )}
                 </div>
+                {!perms.canManageHouseholds && members.length > 0 && (
+                  <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                    Demi menjaga keakuratan Buku Induk RT, penghapusan atau perubahan status
+                    anggota KK (pindah/meninggal) dilakukan melalui Sekretaris / Ketua RT.
+                  </p>
+                )}
               </>
             )}
           </div>

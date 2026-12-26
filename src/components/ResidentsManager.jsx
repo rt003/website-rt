@@ -18,6 +18,11 @@ import {
   ShieldCheck,
   UserPlus,
   X,
+  MessageCircle,
+  FileImage,
+  ExternalLink,
+  Filter,
+  Award,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -26,24 +31,31 @@ import {
   formatDate,
   formatPeriodMonth,
   formatRupiah,
+  formatWhatsAppLink,
 } from '../utils/format';
 import {
   BLOOD_TYPES,
   CITIZENSHIPS,
+  DEMOGRAPHIC_FILTERS,
   EDUCATIONS,
   FAMILY_RELATIONS,
   IPL_PAYER_LABELS,
   MARITAL_STATUSES,
   MUTATION_TYPES,
   RELIGIONS,
+  calculateMemberAge,
   computeMonthlyMutationSummary,
   downloadKkImportTemplate,
+  exportBukuIndukCsv,
   exportPopulationRecapCsv,
   invokeResidentAuth,
   isEligibleForActivation,
   maskNik,
+  matchesDemographicFilter,
+  openKkDocument,
   parseKkCsvText,
   printPopulationRecapKelurahan,
+  uploadKkDocument,
 } from '../utils/residents';
 
 const EMPTY_HOUSE = {
@@ -92,11 +104,24 @@ export default function ResidentsManager({
   const [innerTab, setInnerTab] = useState('rumah');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [demoFilter, setDemoFilter] = useState('all');
   const [expandedHouseId, setExpandedHouseId] = useState(null);
+  const [uploadingKkFor, setUploadingKkFor] = useState(null);
 
   const [allMembers, setAllMembers] = useState([]);
   const [mutations, setMutations] = useState([]);
   const [loadingExtra, setLoadingExtra] = useState(false);
+
+  // Public Officials (Beranda) CRUD state
+  const [editingOfficialId, setEditingOfficialId] = useState(null);
+  const [officialForm, setOfficialForm] = useState({
+    position: '',
+    full_name: '',
+    house_address: '',
+    phone: '',
+    display_order: 1,
+    period: '2026–2031',
+  });
 
   // Add/Edit Household Modal
   const [houseModalOpen, setHouseModalOpen] = useState(false);
@@ -121,6 +146,7 @@ export default function ResidentsManager({
     full_name: '',
     gender: 'L',
     household_id: '',
+    family_member_id: '',
     notes: '',
   });
 
@@ -177,19 +203,44 @@ export default function ResidentsManager({
     return { male, female, total: male + female, kk: occupiedKk };
   }, [allMembers, households]);
 
+  const demoCounts = useMemo(() => {
+    const counts = {};
+    for (const f of DEMOGRAPHIC_FILTERS) {
+      counts[f.id] = allMembers.filter((m) => matchesDemographicFilter(m, f.id)).length;
+    }
+    return counts;
+  }, [allMembers]);
+
+  const filteredDemoMembers = useMemo(
+    () => allMembers.filter((m) => matchesDemographicFilter(m, demoFilter)),
+    [allMembers, demoFilter]
+  );
+
   const filteredHouseholds = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const houseIdsWithDemo =
+      demoFilter === 'all'
+        ? null
+        : new Set(filteredDemoMembers.map((m) => m.household_id));
+
     return households.filter((h) => {
       if (statusFilter !== 'all' && h.occupancy_status !== statusFilter) return false;
+      if (houseIdsWithDemo && !houseIdsWithDemo.has(h.id)) return false;
       if (!q) return true;
+      const houseMems = membersByHouse.get(h.id) || [];
+      const memberMatch = houseMems.some(
+        (m) =>
+          m.full_name.toLowerCase().includes(q) || (m.nik || '').includes(q)
+      );
       return (
         h.house_code.toLowerCase().includes(q) ||
         h.head_of_family.toLowerCase().includes(q) ||
         (h.owner_name || '').toLowerCase().includes(q) ||
-        (h.kk_number || '').includes(q)
+        (h.kk_number || '').includes(q) ||
+        memberMatch
       );
     });
-  }, [households, search, statusFilter]);
+  }, [households, search, statusFilter, demoFilter, filteredDemoMembers, membersByHouse]);
 
   const houseById = useMemo(
     () => new Map(households.map((h) => [h.id, h])),
@@ -493,6 +544,87 @@ export default function ResidentsManager({
     }
   };
 
+  const handleUploadKkDoc = async (house, file) => {
+    if (!file) return;
+    setUploadingKkFor(house.id);
+    try {
+      const path = await uploadKkDocument(file, house.id);
+      const { error } = await supabase
+        .from('households')
+        .update({ kk_document_path: path })
+        .eq('id', house.id);
+      if (error) throw error;
+      onNotify?.(`Arsip digital KK untuk ${house.house_code} berhasil diunggah.`, 'success');
+      await onReloadAdmin?.();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengunggah arsip KK.', 'error');
+    } finally {
+      setUploadingKkFor(null);
+    }
+  };
+
+  const handleOpenKkDoc = async (path) => {
+    try {
+      await openKkDocument(path);
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal membuka arsip KK.', 'error');
+    }
+  };
+
+  // Public Officials (Beranda) CRUD
+  const handleSaveOfficial = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        position: officialForm.position.trim(),
+        full_name: officialForm.full_name.trim(),
+        house_address: officialForm.house_address.trim(),
+        phone: officialForm.phone.trim() || null,
+        display_order: Number(officialForm.display_order) || 1,
+        period: officialForm.period.trim() || '2026–2031',
+        is_active: true,
+      };
+      if (editingOfficialId) {
+        const { error } = await supabase
+          .from('officials')
+          .update(payload)
+          .eq('id', editingOfficialId);
+        if (error) throw error;
+        onNotify?.('Data pengurus publik Beranda berhasil diperbarui.', 'success');
+      } else {
+        const { error } = await supabase.from('officials').insert(payload);
+        if (error) throw error;
+        onNotify?.('Pengurus baru berhasil ditambahkan ke Beranda.', 'success');
+      }
+      setEditingOfficialId(null);
+      setOfficialForm({
+        position: '',
+        full_name: '',
+        house_address: '',
+        phone: '',
+        display_order: (officials?.length || 0) + 1,
+        period: '2026–2031',
+      });
+      await onRefreshPublic?.();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menyimpan susunan pengurus.', 'error');
+    }
+  };
+
+  const handleDeleteOfficial = async (off) => {
+    if (!window.confirm(`Hapus ${off.full_name} (${off.position}) dari susunan pengurus Beranda?`)) {
+      return;
+    }
+    try {
+      const { error } = await supabase.from('officials').delete().eq('id', off.id);
+      if (error) throw error;
+      onNotify?.('Pengurus dihapus dari daftar publik.', 'success');
+      await onRefreshPublic?.();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menghapus pengurus.', 'error');
+    }
+  };
+
   // Mutation & Sync to Beranda
   const handleAddMutation = async (e) => {
     e.preventDefault();
@@ -505,20 +637,30 @@ export default function ResidentsManager({
         full_name: mutationForm.full_name.trim(),
         gender: mutationForm.gender,
         household_id: h?.id || null,
+        family_member_id: mutationForm.family_member_id || null,
         house_code: h?.house_code || null,
         notes: mutationForm.notes.trim() || null,
         created_by: user.id,
       });
       if (error) throw error;
+      const autoSynced =
+        mutationForm.family_member_id &&
+        (mutationForm.mutation_type === 'mati' || mutationForm.mutation_type === 'pindah');
       setMutationForm({
         mutation_date: new Date().toISOString().slice(0, 10),
         mutation_type: 'datang',
         full_name: '',
         gender: 'L',
         household_id: '',
+        family_member_id: '',
         notes: '',
       });
-      onNotify?.('Data mutasi penduduk berhasil dicatat.', 'success');
+      onNotify?.(
+        autoSynced
+          ? 'Mutasi dicatat & status anggota di Data KK otomatis diperbarui!'
+          : 'Data mutasi penduduk berhasil dicatat.',
+        'success'
+      );
       await loadMembersAndMutations();
     } catch (err) {
       onNotify?.(err.message || 'Gagal mencatat mutasi penduduk.', 'error');
@@ -702,30 +844,80 @@ export default function ResidentsManager({
           =================================================================== */}
       {innerTab === 'rumah' && (
         <div className="space-y-4">
-          {/* Search & Filter */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari alamat/blok, nama KK, pemilik, atau Nomor KK..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none"
-              />
+          {/* Search, Status Filter, Demographic Filter & Buku Induk Export */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari alamat/blok, nama warga, NIK, pemilik, atau Nomor KK..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="all">Semua Status Hunian</option>
+                {Object.entries(OCCUPANCY_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+              {perms.canManageHouseholds && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fObj = DEMOGRAPHIC_FILTERS.find((f) => f.id === demoFilter);
+                    exportBukuIndukCsv(
+                      households,
+                      demoFilter === 'all' ? allMembers : filteredDemoMembers,
+                      fObj?.label || 'Semua'
+                    );
+                    onNotify?.('Buku Induk Penduduk (Excel CSV) berhasil diunduh.', 'success');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Unduh Buku Induk (Excel)
+                </button>
+              )}
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold"
-            >
-              <option value="all">Semua Status Hunian</option>
-              {Object.entries(OCCUPANCY_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
+
+            {perms.canManageHouseholds && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+                <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                  <Filter className="h-3.5 w-3.5" />
+                  Demografi:
+                </span>
+                {DEMOGRAPHIC_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setDemoFilter(f.id)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      demoFilter === f.id
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'
+                    }`}
+                  >
+                    {f.label}{' '}
+                    <span
+                      className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] ${
+                        demoFilter === f.id ? 'bg-white/20 text-white' : 'bg-white text-slate-700'
+                      }`}
+                    >
+                      {demoCounts[f.id] ?? 0}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {loadingExtra && (
@@ -748,6 +940,8 @@ export default function ResidentsManager({
                   ? houseById.get(h.owner_household_id)
                   : null;
                 const isRented = h.occupancy_status === 'tidak_tetap';
+                const waResident = formatWhatsAppLink(h.phone);
+                const waOwner = formatWhatsAppLink(linkedOwnerHouse?.phone || h.owner_phone);
 
                 return (
                   <div
@@ -777,23 +971,52 @@ export default function ResidentsManager({
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-xs text-slate-700">
-                          Kepala Keluarga / Penghuni: <strong>{h.head_of_family}</strong>
-                          {h.kk_number && perms.canManageHouseholds
-                            ? ` • No. KK: ${h.kk_number}`
-                            : ''}
-                          {h.phone ? ` • HP: ${h.phone}` : ''}
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700">
+                          <span>
+                            Kepala Keluarga / Penghuni: <strong>{h.head_of_family}</strong>
+                          </span>
+                          {h.kk_number && perms.canManageHouseholds && (
+                            <span className="font-mono text-[11px] text-slate-500">
+                              • No. KK: {h.kk_number}
+                            </span>
+                          )}
+                          {waResident && (
+                            <a
+                              href={waResident}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-600 hover:text-white"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              WA Penghuni
+                            </a>
+                          )}
                         </p>
                         {(isRented || h.owner_household_id || (h.owner_name && h.owner_name !== h.head_of_family)) && (
-                          <p className="mt-0.5 text-[11px] text-amber-800">
-                            Pemilik Rumah:{' '}
-                            <strong>
-                              {linkedOwnerHouse
-                                ? `${linkedOwnerHouse.head_of_family} (Warga RT 003 — ${linkedOwnerHouse.house_code})`
-                                : h.owner_name || '-'}
-                            </strong>
-                            {' • '}Penanggung IPL:{' '}
-                            <strong>{IPL_PAYER_LABELS[h.ipl_payer] || 'Penghuni'}</strong>
+                          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-amber-800">
+                            <span>
+                              Pemilik Rumah:{' '}
+                              <strong>
+                                {linkedOwnerHouse
+                                  ? `${linkedOwnerHouse.head_of_family} (Warga RT 003 — ${linkedOwnerHouse.house_code})`
+                                  : h.owner_name || '-'}
+                              </strong>
+                            </span>
+                            <span>
+                              • Penanggung IPL:{' '}
+                              <strong>{IPL_PAYER_LABELS[h.ipl_payer] || 'Penghuni'}</strong>
+                            </span>
+                            {waOwner && waOwner !== waResident && (
+                              <a
+                                href={waOwner}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-600 hover:text-white"
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                                WA Pemilik
+                              </a>
+                            )}
                           </p>
                         )}
                       </div>
@@ -865,14 +1088,47 @@ export default function ResidentsManager({
                               Tanggal Lahir dapat langsung melakukan aktivasi login mandiri.
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => openAddMember(h)}
-                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
-                          >
-                            <UserPlus className="h-3.5 w-3.5" />
-                            Tambah Anggota KK
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {h.kk_document_path && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenKkDoc(h.kk_document_path)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100"
+                              >
+                                <FileImage className="h-3.5 w-3.5" />
+                                Lihat Scan KK
+                                <ExternalLink className="h-3 w-3" />
+                              </button>
+                            )}
+                            <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>
+                                {uploadingKkFor === h.id
+                                  ? 'Mengunggah...'
+                                  : h.kk_document_path
+                                  ? 'Ganti Scan KK'
+                                  : 'Unggah Scan KK'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) handleUploadKkDoc(h, f);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => openAddMember(h)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                            >
+                              <UserPlus className="h-3.5 w-3.5" />
+                              Tambah Anggota KK
+                            </button>
+                          </div>
                         </div>
 
                         {houseMembers.length === 0 ? (
@@ -894,9 +1150,16 @@ export default function ResidentsManager({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {houseMembers.map((m) => {
+                                {houseMembers
+                                  .filter((m) =>
+                                    demoFilter === 'all'
+                                      ? true
+                                      : matchesDemographicFilter(m, demoFilter)
+                                  )
+                                  .map((m) => {
                                   const isActiveAccount = m.nik && activatedNiks.has(m.nik);
                                   const eligible = isEligibleForActivation(m);
+                                  const age = calculateMemberAge(m.birth_date, m.birth_year);
                                   return (
                                     <tr key={m.id}>
                                       <td className="px-3 py-2.5">
@@ -911,6 +1174,7 @@ export default function ResidentsManager({
                                       <td className="px-3 py-2.5 text-[11px] text-slate-700">
                                         <p className="font-semibold">
                                           {m.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
+                                          {age !== null ? ` (${age} th)` : ''}
                                         </p>
                                         <p className="text-slate-500">
                                           {m.birth_place || '-'},{' '}
@@ -1175,7 +1439,11 @@ export default function ResidentsManager({
               <select
                 value={mutationForm.household_id}
                 onChange={(e) =>
-                  setMutationForm({ ...mutationForm, household_id: e.target.value })
+                  setMutationForm({
+                    ...mutationForm,
+                    household_id: e.target.value,
+                    family_member_id: '',
+                  })
                 }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
               >
@@ -1186,6 +1454,42 @@ export default function ResidentsManager({
                   </option>
                 ))}
               </select>
+
+              {(mutationForm.mutation_type === 'mati' ||
+                mutationForm.mutation_type === 'pindah') &&
+                mutationForm.household_id && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                    <label className="mb-1 block text-xs font-bold text-amber-900">
+                      Pilih Anggota KK (otomatis ubah status Data KK ke{' '}
+                      {mutationForm.mutation_type === 'mati' ? 'Meninggal' : 'Pindah'}):
+                    </label>
+                    <select
+                      value={mutationForm.family_member_id}
+                      onChange={(e) => {
+                        const mid = e.target.value;
+                        const mem = (
+                          membersByHouse.get(mutationForm.household_id) || []
+                        ).find((x) => x.id === mid);
+                        setMutationForm((prev) => ({
+                          ...prev,
+                          family_member_id: mid,
+                          full_name: mem ? mem.full_name : prev.full_name,
+                          gender: mem ? mem.gender : prev.gender,
+                        }));
+                      }}
+                      className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">-- Input manual / tidak ditautkan --</option>
+                      {(membersByHouse.get(mutationForm.household_id) || [])
+                        .filter((m) => m.status === 'aktif')
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.full_name} ({m.relation} — {m.gender})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
 
               <input
                 type="text"
@@ -1318,115 +1622,269 @@ export default function ResidentsManager({
       )}
 
       {/* ===================================================================
-          INNER TAB 4: AKUN LOGIN, JABATAN & RESET SANDI
+          INNER TAB 4: AKUN LOGIN, JABATAN, RESET SANDI & PENGURUS BERANDA
           =================================================================== */}
       {innerTab === 'akun' && perms.canManageAccounts && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-extrabold text-slate-900">
-            Manajemen Akun Login Warga & Penetapan Jabatan ({profiles.length})
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Warga yang aktivasi mandiri pakai NIK + Tanggal Lahir otomatis terverifikasi &
-            tertaut ke rumahnya. Pengurus juga dapat menetapkan jabatan atau membantu{' '}
-            <strong>Reset Sandi</strong> warga yang lupa password.
-          </p>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
-                  <th className="px-3 py-2.5">Nama & Identitas Login</th>
-                  <th className="px-3 py-2.5">Tautan Unit Rumah</th>
-                  <th className="px-3 py-2.5">Jabatan / Peran</th>
-                  <th className="px-3 py-2.5">Verifikasi</th>
-                  <th className="px-3 py-2.5 text-right">Reset Sandi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {profiles.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-3 py-3">
-                      <p className="font-bold text-slate-900">{p.full_name}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {p.nik ? `NIK: ${maskNik(p.nik)}` : p.email}
-                      </p>
-                    </td>
-                    <td className="px-3 py-3">
-                      <select
-                        value={p.household_id || ''}
-                        onChange={(e) =>
-                          handleUpdateProfileAdmin(p.id, {
-                            household_id: e.target.value || null,
-                          })
-                        }
-                        className="rounded-lg border border-slate-200 px-2 py-1 text-xs"
-                      >
-                        <option value="">-- Belum ditautkan --</option>
-                        {households.map((h) => (
-                          <option key={h.id} value={h.id}>
-                            {h.house_code} ({h.head_of_family})
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-3 py-3">
-                      <select
-                        value={p.role}
-                        disabled={
-                          p.id === user.id ||
-                          (p.role === 'super_admin' && !perms.canAssignSuperAdmin)
-                        }
-                        onChange={(e) =>
-                          handleUpdateProfileAdmin(p.id, {
-                            role: e.target.value,
-                            is_verified: e.target.value !== 'warga' ? true : p.is_verified,
-                          })
-                        }
-                        className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold disabled:bg-slate-100"
-                      >
-                        <option value="warga">Warga RT 003</option>
-                        {perms.canAssignSuperAdmin && (
-                          <option value="super_admin">Administrator Sistem</option>
-                        )}
-                        <option value="ketua_rt">Ketua RT</option>
-                        <option value="sekretaris">Sekretaris RT</option>
-                        <option value="bendahara">Bendahara RT</option>
-                        <option value="seksi_kegiatan">Bidang / Seksi Kegiatan</option>
-                      </select>
-                    </td>
-                    <td className="px-3 py-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleUpdateProfileAdmin(p.id, { is_verified: !p.is_verified })
-                        }
-                        className={`rounded-lg px-3 py-1 font-bold ${
-                          p.is_verified
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {p.is_verified ? 'Terverifikasi ✓' : 'Verifikasi'}
-                      </button>
-                    </td>
-                    <td className="px-3 py-3 text-right">
-                      {!(p.role === 'super_admin' && !perms.canAssignSuperAdmin) && (
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="text-base font-extrabold text-slate-900">
+              Manajemen Akun Login Warga & Penetapan Jabatan ({profiles.length})
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Warga yang aktivasi mandiri pakai NIK + Tanggal Lahir otomatis terverifikasi &
+              tertaut ke rumahnya. Pengurus juga dapat menetapkan jabatan atau membantu{' '}
+              <strong>Reset Sandi</strong> warga yang lupa password.
+            </p>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[820px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                    <th className="px-3 py-2.5">Nama & Identitas Login</th>
+                    <th className="px-3 py-2.5">Tautan Unit Rumah</th>
+                    <th className="px-3 py-2.5">Jabatan / Peran</th>
+                    <th className="px-3 py-2.5">Verifikasi</th>
+                    <th className="px-3 py-2.5 text-right">Reset Sandi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {profiles.map((p) => (
+                    <tr key={p.id}>
+                      <td className="px-3 py-3">
+                        <p className="font-bold text-slate-900">{p.full_name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {p.nik ? `NIK: ${maskNik(p.nik)}` : p.email}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3">
+                        <select
+                          value={p.household_id || ''}
+                          onChange={(e) =>
+                            handleUpdateProfileAdmin(p.id, {
+                              household_id: e.target.value || null,
+                            })
+                          }
+                          className="rounded-lg border border-slate-200 px-2 py-1 text-xs"
+                        >
+                          <option value="">-- Belum ditautkan --</option>
+                          {households.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.house_code} ({h.head_of_family})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-3 py-3">
+                        <select
+                          value={p.role}
+                          disabled={
+                            p.id === user.id ||
+                            (p.role === 'super_admin' && !perms.canAssignSuperAdmin)
+                          }
+                          onChange={(e) =>
+                            handleUpdateProfileAdmin(p.id, {
+                              role: e.target.value,
+                              is_verified: e.target.value !== 'warga' ? true : p.is_verified,
+                            })
+                          }
+                          className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold disabled:bg-slate-100"
+                        >
+                          <option value="warga">Warga RT 003</option>
+                          {perms.canAssignSuperAdmin && (
+                            <option value="super_admin">Administrator Sistem</option>
+                          )}
+                          <option value="ketua_rt">Ketua RT</option>
+                          <option value="sekretaris">Sekretaris RT</option>
+                          <option value="bendahara">Bendahara RT</option>
+                          <option value="seksi_kegiatan">Bidang / Seksi Kegiatan</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-3">
                         <button
                           type="button"
-                          onClick={() => {
-                            setResetTarget(p);
-                            setNewResetPassword('');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800"
+                          onClick={() =>
+                            handleUpdateProfileAdmin(p.id, { is_verified: !p.is_verified })
+                          }
+                          className={`rounded-lg px-3 py-1 font-bold ${
+                            p.is_verified
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
                         >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          Reset Sandi
+                          {p.is_verified ? 'Terverifikasi ✓' : 'Verifikasi'}
                         </button>
-                      )}
-                    </td>
-                  </tr>
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {!(p.role === 'super_admin' && !perms.canAssignSuperAdmin) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetTarget(p);
+                              setNewResetPassword('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            Reset Sandi
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Public Officials Editor (Beranda & PDF Signatures) */}
+          <div className="grid gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={handleSaveOfficial}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-emerald-800">
+                  <Award className="h-5 w-5" />
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    {editingOfficialId ? 'Edit Pengurus Beranda' : 'Tambah Pengurus Beranda'}
+                  </h3>
+                </div>
+                {editingOfficialId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingOfficialId(null);
+                      setOfficialForm({
+                        position: '',
+                        full_name: '',
+                        house_address: '',
+                        phone: '',
+                        display_order: (officials?.length || 0) + 1,
+                        period: '2026–2031',
+                      });
+                    }}
+                    className="text-xs font-bold text-slate-500 hover:underline"
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-slate-500">
+                Susunan pengurus ini tampil di halaman Beranda & kolom tanda tangan cetak PDF
+                resmi RT 003.
+              </p>
+              <input
+                type="text"
+                required
+                value={officialForm.position}
+                onChange={(e) => setOfficialForm({ ...officialForm, position: e.target.value })}
+                placeholder="Jabatan (mis: Ketua RT / Sekretaris / Seksi Keamanan) *"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={officialForm.full_name}
+                onChange={(e) => setOfficialForm({ ...officialForm, full_name: e.target.value })}
+                placeholder="Nama Lengkap Pengurus *"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={officialForm.house_address}
+                onChange={(e) =>
+                  setOfficialForm({ ...officialForm, house_address: e.target.value })
+                }
+                placeholder="Alamat Rumah (mis: Jl. Gitar Blok E/11) *"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="tel"
+                  value={officialForm.phone}
+                  onChange={(e) => setOfficialForm({ ...officialForm, phone: e.target.value })}
+                  placeholder="No. WA (opsional)"
+                  className="col-span-2 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={officialForm.display_order}
+                  onChange={(e) =>
+                    setOfficialForm({ ...officialForm, display_order: e.target.value })
+                  }
+                  placeholder="Urutan"
+                  className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs"
+                  title="Urutan tampil"
+                />
+              </div>
+              <input
+                type="text"
+                value={officialForm.period}
+                onChange={(e) => setOfficialForm({ ...officialForm, period: e.target.value })}
+                placeholder="Masa Bakti (mis: 2026–2031)"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
+              >
+                {editingOfficialId ? 'Simpan Perubahan Pengurus' : '+ Tambah ke Susunan Beranda'}
+              </button>
+            </form>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+              <h3 className="text-base font-extrabold text-slate-900">
+                Susunan Pengurus Publik Saat Ini ({officials?.length || 0})
+              </h3>
+              <div className="mt-4 divide-y divide-slate-100">
+                {(officials || []).map((off) => (
+                  <div
+                    key={off.id}
+                    className="flex items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div>
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        #{off.display_order} • {off.position}
+                      </span>
+                      <p className="mt-1 text-sm font-bold text-slate-900">{off.full_name}</p>
+                      <p className="text-slate-500">
+                        {off.house_address}
+                        {off.phone ? ` • WA: ${off.phone}` : ''} • Periode {off.period}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingOfficialId(off.id);
+                          setOfficialForm({
+                            position: off.position || '',
+                            full_name: off.full_name || '',
+                            house_address: off.house_address || '',
+                            phone: off.phone || '',
+                            display_order: off.display_order || 1,
+                            period: off.period || '2026–2031',
+                          });
+                        }}
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                        title="Edit Pengurus"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteOfficial(off)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Hapus Pengurus"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </div>
           </div>
         </div>
       )}

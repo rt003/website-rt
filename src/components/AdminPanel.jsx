@@ -18,8 +18,15 @@ import {
   QrCode,
   Upload,
   Building2,
+  Palette,
+  Check,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import {
+  DEFAULT_SITE_THEME,
+  SITE_THEMES,
+  applySiteTheme,
+} from '../utils/themes';
 import {
   getSignedQrisImageUrl,
   removeOfficialQrisImage,
@@ -82,6 +89,7 @@ export default function AdminPanel({
   const [qrisPreviewUrl, setQrisPreviewUrl] = useState(null);
   const [savingPayment, setSavingPayment] = useState(false);
   const [uploadingQris, setUploadingQris] = useState(false);
+  const [savingThemeId, setSavingThemeId] = useState(null);
 
   // Forms
   const [rtForm, setRtForm] = useState({
@@ -330,6 +338,31 @@ export default function AdminPanel({
       onNotify?.('Gambar QRIS berhasil dihapus.', 'success');
     } catch (err) {
       onNotify?.(err.message || 'Gagal menghapus gambar QRIS.', 'error');
+    }
+  };
+
+  // 1C. Switch Global Site Theme (Ketua RT, Sekretaris, Super Admin)
+  const handleSelectSiteTheme = async (themeId) => {
+    if (!perms.canEditRtProfile) return;
+    setSavingThemeId(themeId);
+    applySiteTheme(themeId);
+    try {
+      const { error } = await supabase
+        .from('rt_profile')
+        .update({ site_theme: themeId })
+        .eq('id', 1);
+      if (error) throw error;
+      await onRefreshPublic?.();
+      const chosen = SITE_THEMES.find((t) => t.id === themeId);
+      onNotify?.(
+        `Tema website berhasil diubah ke "${chosen?.name || themeId}" untuk seluruh pengunjung.`,
+        'success'
+      );
+    } catch (err) {
+      applySiteTheme(rtProfile?.site_theme || DEFAULT_SITE_THEME);
+      onNotify?.(err.message || 'Gagal mengganti tema website.', 'error');
+    } finally {
+      setSavingThemeId(null);
     }
   };
 
@@ -775,6 +808,77 @@ export default function AdminPanel({
                 </button>
               )}
             </form>
+          )}
+
+          {/* Global Site Theme Switcher (Ketua RT, Sekretaris, Super Admin) */}
+          {perms.canEditRtProfile && (
+            <div className="rounded-2xl border border-emerald-200/80 bg-white p-6 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80">
+                    <Palette className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      Tema Warna Tampilan Website RT 003
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Klik palet di bawah untuk mengganti warna seluruh halaman secara serentak bagi
+                      semua warga.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {SITE_THEMES.map((theme) => {
+                  const activeThemeId = rtProfile?.site_theme || DEFAULT_SITE_THEME;
+                  const isActive = activeThemeId === theme.id;
+                  const isBusy = savingThemeId === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      disabled={Boolean(savingThemeId)}
+                      onClick={() => handleSelectSiteTheme(theme.id)}
+                      className={`group flex flex-col items-start rounded-2xl border p-4 text-left transition ${
+                        isActive
+                          ? 'border-emerald-600 bg-emerald-50/70 shadow-sm ring-2 ring-emerald-500/20'
+                          : 'border-slate-200 bg-slate-50/50 hover:border-emerald-300 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <p className="text-sm font-extrabold text-slate-900">{theme.name}</p>
+                        {isActive && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-bold text-white">
+                            <Check className="h-3 w-3" />
+                            Aktif
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500">{theme.tagline}</p>
+
+                      {/* 6 Real Swatch Pills */}
+                      <div className="mt-3 flex w-full items-center gap-1.5">
+                        {theme.swatches.map((hex) => (
+                          <span
+                            key={hex}
+                            title={hex}
+                            className="h-6 flex-1 rounded-lg border border-black/10 shadow-2xs"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                      {isBusy && (
+                        <p className="mt-2 text-[10.5px] font-bold text-emerald-700">
+                          Menerapkan tema...
+                        </p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* Private Payment Channels Card (Bank Account & Official QRIS — Verified RT 003 Residents ONLY) */}

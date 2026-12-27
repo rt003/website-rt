@@ -1,5 +1,93 @@
 @import "tailwindcss";
 
+/* =====================================================================
+   DYNAMIC SITE THEMES (Tailwind CSS v4 Runtime Color Overrides)
+   1. sage_coastal      -> #657166, #99CDD8, #DAEBE3, #FDE8D3, #F3C3B2, #CFD6C4
+   2. emerald_asri      -> Native Tailwind Emerald / Teal
+   3. navy_pemerintahan -> Formal Government Navy / Coastal Steel
+   ===================================================================== */
+
+:root[data-theme="sage_coastal"] {
+  /* Primary: Deep Forest Sage (#657166) + Misty Mint (#DAEBE3) + Sage Mist (#CFD6C4) */
+  --color-emerald-50: #f3f7f4;
+  --color-emerald-100: #daebe3;
+  --color-emerald-200: #cfd6c4;
+  --color-emerald-300: #b2c2b4;
+  --color-emerald-400: #99cdd8;
+  --color-emerald-500: #758476;
+  --color-emerald-600: #657166;
+  --color-emerald-700: #515c52;
+  --color-emerald-800: #414b42;
+  --color-emerald-900: #333c34;
+  --color-emerald-950: #222923;
+
+  /* Secondary: Coastal Sky Blue (#99CDD8) bridging into Deep Coastal Sage */
+  --color-teal-50: #eef6f8;
+  --color-teal-100: #daebe3;
+  --color-teal-200: #b8dce4;
+  --color-teal-300: #99cdd8;
+  --color-teal-400: #7eb8c5;
+  --color-teal-500: #5d8f9b;
+  --color-teal-600: #4f6c6e;
+  --color-teal-700: #455c5d;
+  --color-teal-800: #384b4d;
+  --color-teal-900: #2b3b3d;
+  --color-teal-950: #1d2829;
+
+  /* Cool Info Accent: Coastal Sky (#99CDD8) */
+  --color-sky-50: #eff7f9;
+  --color-sky-100: #d8edf2;
+  --color-sky-200: #99cdd8;
+  --color-sky-300: #7eb8c5;
+  --color-sky-600: #3d7584;
+  --color-sky-700: #31616e;
+  --color-sky-800: #284f5a;
+  --color-sky-900: #1f3f48;
+  --color-sky-950: #162e35;
+
+  /* Warm Accent: Warm Cream (#FDE8D3) & Soft Terracotta (#F3C3B2) */
+  --color-amber-50: #fdf4eb;
+  --color-amber-100: #fde8d3;
+  --color-amber-200: #f3c3b2;
+  --color-amber-300: #e5a894;
+  --color-amber-400: #d68d76;
+  --color-amber-500: #c4765e;
+  --color-amber-600: #ab614a;
+  --color-amber-700: #8c4c39;
+  --color-amber-800: #703b2b;
+  --color-amber-900: #572d20;
+  --color-amber-950: #3c1e15;
+
+  /* Whisper-soft botanical canvas */
+  --color-slate-50: #f6f8f5;
+}
+
+:root[data-theme="navy_pemerintahan"] {
+  --color-emerald-50: #eff5fb;
+  --color-emerald-100: #dce9f7;
+  --color-emerald-200: #bdd6f0;
+  --color-emerald-300: #90bae6;
+  --color-emerald-400: #5c97d6;
+  --color-emerald-500: #3470b0;
+  --color-emerald-600: #24548a;
+  --color-emerald-700: #1e4675;
+  --color-emerald-800: #18385e;
+  --color-emerald-900: #122b4a;
+  --color-emerald-950: #0c1d33;
+
+  --color-teal-50: #f0f6fc;
+  --color-teal-100: #d9e8f6;
+  --color-teal-200: #b4d2ee;
+  --color-teal-300: #84b4e0;
+  --color-teal-400: #5692cb;
+  --color-teal-500: #3673ad;
+  --color-teal-600: #29598a;
+  --color-teal-700: #214973;
+  --color-teal-800: #1a3b5e;
+  --color-teal-900: #142d49;
+  --color-teal-950: #0d1f33;
+}
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
@@ -33,14 +121,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: var(--color-slate-50, #f1f5f9);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--color-emerald-200, #cbd5e1);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--color-emerald-500, #94a3b8);
 }

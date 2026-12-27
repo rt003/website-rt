@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertCircle, MapPin, Phone, ShieldCheck } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { isPengurusRole } from './utils/roles';
+import { applySiteTheme, getCachedSiteTheme } from './utils/themes';
 import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
 import PublicHome from './components/PublicHome';
@@ -56,6 +57,16 @@ export default function App() {
     window.location.hash = next;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  useEffect(() => {
+    applySiteTheme(getCachedSiteTheme());
+  }, []);
+
+  useEffect(() => {
+    if (rtProfile?.site_theme) {
+      applySiteTheme(rtProfile.site_theme);
+    }
+  }, [rtProfile?.site_theme]);
 
   useEffect(() => {
     const onHashChange = () => setActiveTab(getInitialTab());

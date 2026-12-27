@@ -102,16 +102,89 @@ function formatDayDateIndonesian(dateStr) {
   }).format(d);
 }
 
+export function formatDeathTimeDisplay(rawTime) {
+  const t = String(rawTime || '').trim();
+  if (!t) return '-';
+  if (t === '-') return '-';
+  const withPrefix = /^pukul\b/i.test(t) ? t : `Pukul ${t}`;
+  return /\bwib\b/i.test(withPrefix) ? withPrefix : `${withPrefix} WIB`;
+}
+
+export function formatRt003FullAddress(rawAddress, includeRtRw = true) {
+  const raw = String(rawAddress || '').trim();
+  if (!raw) {
+    return includeRtRw
+      ? 'Cipondoh Permai, RT. 003 RW. 006, Kel. Cipondoh, Kec. Cipondoh, Kota Tangerang, Banten'
+      : 'Cipondoh Permai, Kel. Cipondoh, Kec. Cipondoh, Kota Tangerang, Banten';
+  }
+  if (/kel\.\s*cipondoh/i.test(raw)) {
+    return raw;
+  }
+  const cleanUnit = raw
+    .replace(/^(perumahan\s+)?(taman\s+)?cipondoh\s+permai\s*,?\s*/i, '')
+    .replace(/,\s*$/, '')
+    .trim();
+  if (includeRtRw) {
+    return `Cipondoh Permai, ${cleanUnit} RT. 003 RW. 006, Kel. Cipondoh, Kec. Cipondoh, Kota Tangerang, Banten`;
+  }
+  return `Cipondoh Permai, ${cleanUnit}, Kel. Cipondoh, Kec. Cipondoh, Kota Tangerang, Banten`;
+}
+
+export function formatSuketRsLines(suketNumber, suketDate) {
+  const num = String(suketNumber || '').trim();
+  if (!num || num === '-') {
+    return { line1: '-', line2: null };
+  }
+  if (suketDate) {
+    return {
+      line1: `${num.replace(/,\s*$/, '')},`,
+      line2: `Tanggal ${formatDate(suketDate)}`,
+    };
+  }
+  return { line1: num, line2: null };
+}
+
+function getLogoKotaTangerangUrl() {
+  if (typeof window === 'undefined') return './logo-kota-tangerang.png';
+  return new URL('./logo-kota-tangerang.png', window.location.href).href;
+}
+
 function getKopSuratHtml(rtProfile) {
+  const logoUrl = getLogoKotaTangerangUrl();
   return `
     <div class="kop">
-      <div class="kop-title">RUKUN TETANGGA (RT) ${escapeHtml(rtProfile?.rt_number || '003')} RUKUN WARGA (RW) ${escapeHtml(rtProfile?.rw_number || '06')},</div>
-      <div class="kop-sub">${escapeHtml((rtProfile?.housing_name || 'PERUMAHAN TAMAN CIPONDOH PERMAI').toUpperCase())},</div>
-      <div class="kop-sub">KELURAHAN ${escapeHtml((rtProfile?.kelurahan || 'CIPONDOH').toUpperCase())}, KECAMATAN ${escapeHtml((rtProfile?.kecamatan || 'CIPONDOH').toUpperCase())}</div>
-      <div class="kop-sub">${escapeHtml((rtProfile?.kota || 'KOTA TANGERANG').toUpperCase())}, PROVINSI ${escapeHtml((rtProfile?.provinsi || 'BANTEN').toUpperCase())}</div>
-      <div class="kop-meta">Sekretariat : ${escapeHtml(rtProfile?.secretariat_address || 'Jalan Gitar Blok E Nomor 11')}</div>
-      <div class="kop-meta">Nomor Handphone : ${escapeHtml(rtProfile?.phone_ketua || '0812-8853-0574')} (Ketua RT), ${escapeHtml(rtProfile?.phone_sekretaris || '0822-19000-662')} (Sekretaris RT)</div>
+      <img src="${escapeHtml(logoUrl)}" alt="Logo Kota Tangerang" class="kop-logo" />
+      <div class="kop-text">
+        <div class="kop-title">RUKUN TETANGGA (RT) ${escapeHtml(rtProfile?.rt_number || '003')} RUKUN WARGA (RW) ${escapeHtml(rtProfile?.rw_number || '06')},</div>
+        <div class="kop-title">${escapeHtml((rtProfile?.housing_name || 'PERUMAHAN TAMAN CIPONDOH PERMAI').toUpperCase())},</div>
+        <div class="kop-title">KELURAHAN ${escapeHtml((rtProfile?.kelurahan || 'CIPONDOH').toUpperCase())}, KECAMATAN ${escapeHtml((rtProfile?.kecamatan || 'CIPONDOH').toUpperCase())}</div>
+        <div class="kop-title">${escapeHtml((rtProfile?.kota || 'KOTA TANGERANG').toUpperCase())}, PROVINSI ${escapeHtml((rtProfile?.provinsi || 'BANTEN').toUpperCase())}</div>
+        <div class="kop-spacer"></div>
+        <div class="kop-meta">Sekretariat : ${escapeHtml(rtProfile?.secretariat_address || 'Jalan Gitar Blok E Nomor 11')}</div>
+        <div class="kop-meta">Nomor Handphone : ${escapeHtml(rtProfile?.phone_ketua || '0812-8853-0574')} (Ketua RT), ${escapeHtml(rtProfile?.phone_sekretaris || '0822-19000-662')} (Sekretaris RT)</div>
+      </div>
     </div>
+    <div class="kop-line"></div>
+  `;
+}
+
+function getRtRwSignatureHtml(dateFormatted, ketua) {
+  return `
+    <p class="sign-date">Tangerang, ${escapeHtml(dateFormatted)}</p>
+    <table class="sign-table">
+      <tr>
+        <td>Mengetahui,<br/>Ketua RW. 06</td>
+        <td>&nbsp;<br/>Ketua RT. 003</td>
+      </tr>
+      <tr>
+        <td class="sign-space"></td>
+        <td class="sign-space"></td>
+      </tr>
+      <tr>
+        <td>............................................</td>
+        <td>${escapeHtml(ketua)}</td>
+      </tr>
+    </table>
   `;
 }
 
@@ -131,9 +204,6 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
   const dateFormatted = formatDate(letter.letter_date || new Date().toISOString().slice(0, 10));
   const meta = letter.extra_meta || {};
   const tpl = letter.template_type || 'surat_pengantar';
-  const fullAddress = letter.recipient_address
-    ? `${rtProfile?.housing_name || 'Taman Cipondoh Permai'}, ${letter.recipient_address}, RT. 003 RW. 06, Kel. Cipondoh, Kec. Cipondoh, Kota Tangerang, Banten`
-    : 'Perumahan Taman Cipondoh Permai, RT. 003 RW. 06, Kel. Cipondoh, Kec. Cipondoh, Kota Tangerang, Banten';
 
   let bodyHtml = '';
 
@@ -142,6 +212,7 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
       tpl === 'surat_keterangan'
         ? (letter.subject || 'SURAT KETERANGAN').toUpperCase()
         : 'SURAT PENGANTAR';
+    const fullAddress = formatRt003FullAddress(letter.recipient_address, false);
 
     bodyHtml = `
       <div class="doc-head">
@@ -149,104 +220,91 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
         <p class="nomor">Nomor : ${escapeHtml(letter.letter_number || '-')}</p>
       </div>
       <p class="para">Yang bertanda tangan di bawah ini, Ketua RT. 003 RW. 06 Kelurahan Cipondoh, Kecamatan Cipondoh, Kota Tangerang, dengan ini menerangkan bahwa:</p>
-      <table class="bio">
-        <tr><td class="lbl">Nama</td><td class="sep">:</td><td><strong>${escapeHtml(letter.recipient_name || '-')}</strong></td></tr>
+      <table class="bio bio-sp">
+        <tr><td class="lbl">Nama</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_name || '-')}</td></tr>
         <tr><td class="lbl">Jenis Kelamin</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_gender || '-')}</td></tr>
-        <tr><td class="lbl">Tempat / Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_birth_info || '-')}</td></tr>
+        <tr><td class="lbl">Tempat/Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_birth_info || '-')}</td></tr>
         <tr><td class="lbl">Bangsa / Agama</td><td class="sep">:</td><td>Indonesia / ${escapeHtml(letter.recipient_religion || 'Islam')}</td></tr>
         <tr><td class="lbl">Pekerjaan</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_occupation || '-')}</td></tr>
         <tr><td class="lbl">Alamat</td><td class="sep">:</td><td>${escapeHtml(fullAddress)}</td></tr>
-        <tr><td class="lbl">No. KTP / NIK</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_nik || '-')}</td></tr>
+        <tr><td class="lbl">No. KTP / Kartu Keluarga</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_nik || '-')}</td></tr>
       </table>
       <p class="para">${
         tpl === 'surat_pengantar'
           ? 'Adalah benar warga yang bertempat tinggal di wilayah kami. Surat Pengantar ini diberikan kepada yang bersangkutan untuk keperluan:'
           : 'Adalah benar warga yang bertempat tinggal di wilayah kami. Adapun keterangan yang diberikan adalah sebagai berikut:'
       }</p>
-      <div class="purpose-box">${escapeHtml(letter.content || letter.subject || '-').replace(/\n/g, '<br/>')}</div>
-      <p class="para">Demikian surat ini kami buat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
-      <div class="sign-row">
-        <div class="sign-col">
-          <p>Mengetahui,<br/>Ketua RW. 06</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">Willy F. Jassin</p>
-        </div>
-        <div class="sign-col">
-          <p>Tangerang, ${escapeHtml(dateFormatted)}<br/>Ketua RT. 003</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">${escapeHtml(ketua)}</p>
-        </div>
-      </div>
+      <p class="purpose-text">${escapeHtml(letter.content || letter.subject || '-').replace(/\n/g, '<br/>')}</p>
+      <p class="para">${
+        tpl === 'surat_pengantar'
+          ? 'Demikian surat pengantar ini kami buat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.'
+          : 'Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya, dan agar pihak yang berwenang dapat memberikan bantuan administratif lebih lanjut.'
+      }</p>
+      ${getRtRwSignatureHtml(dateFormatted, ketua)}
     `;
   } else if (tpl === 'surat_kematian') {
+    const deathAddress = formatRt003FullAddress(letter.recipient_address, true);
+    const suket = formatSuketRsLines(meta.death_suket_number, meta.death_suket_date);
+    const suketHtml = suket.line2
+      ? `${escapeHtml(suket.line1)}<br/>${escapeHtml(suket.line2)}`
+      : escapeHtml(suket.line1);
+
     bodyHtml = `
       <div class="doc-head">
         <h2>SURAT KETERANGAN KEMATIAN</h2>
         <p class="nomor">Nomor : ${escapeHtml(letter.letter_number || '-')}</p>
       </div>
       <p class="para">Yang bertanda tangan di bawah ini, Ketua RT. 003 RW. 06 Kelurahan Cipondoh, Kecamatan Cipondoh, Kota Tangerang, dengan ini menerangkan bahwa:</p>
-      <p class="section-lbl">I. IDENTITAS JENAZAH</p>
-      <table class="bio">
-        <tr><td class="lbl">Nama Lengkap</td><td class="sep">:</td><td><strong>${escapeHtml(letter.recipient_name || '-')}</strong></td></tr>
+      <div class="sec-heading"><span class="sec-num">I.</span><span>IDENTITAS JENAZAH</span></div>
+      <table class="bio bio-death">
+        <tr><td class="lbl">Nama Lengkap</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_name || '-')}</td></tr>
         <tr><td class="lbl">NIK</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_nik || '-')}</td></tr>
         <tr><td class="lbl">Jenis Kelamin</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_gender || '-')}</td></tr>
-        <tr><td class="lbl">Tempat / Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_birth_info || '-')}</td></tr>
+        <tr><td class="lbl">Tempat/Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_birth_info || '-')}</td></tr>
         <tr><td class="lbl">Agama</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_religion || 'Islam')}</td></tr>
         <tr><td class="lbl">Pekerjaan</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_occupation || '-')}</td></tr>
-        <tr><td class="lbl">Alamat Terakhir</td><td class="sep">:</td><td>${escapeHtml(fullAddress)}</td></tr>
+        <tr><td class="lbl">Alamat Terakhir</td><td class="sep">:</td><td>${escapeHtml(deathAddress)}</td></tr>
       </table>
-      <p class="section-lbl">II. KETERANGAN MENINGGAL DUNIA</p>
-      <p class="para">Telah meninggal dunia pada:</p>
-      <table class="bio">
-        <tr><td class="lbl">Hari / Tanggal</td><td class="sep">:</td><td>${escapeHtml(meta.death_date ? formatDayDateIndonesian(meta.death_date) : '-')}</td></tr>
-        <tr><td class="lbl">Waktu</td><td class="sep">:</td><td>${escapeHtml(meta.death_time || '-')}</td></tr>
+      <div class="sec-heading"><span class="sec-num">II.</span><span>KETERANGAN MENINGGAL DUNIA</span></div>
+      <p class="death-sub">Telah meninggal dunia pada:</p>
+      <table class="bio bio-death">
+        <tr><td class="lbl">Hari/Tanggal</td><td class="sep">:</td><td>${escapeHtml(meta.death_date ? formatDayDateIndonesian(meta.death_date) : '-')}</td></tr>
+        <tr><td class="lbl">Waktu</td><td class="sep">:</td><td>${escapeHtml(formatDeathTimeDisplay(meta.death_time))}</td></tr>
         <tr><td class="lbl">Tempat Meninggal</td><td class="sep">:</td><td>${escapeHtml(meta.death_place || '-')}</td></tr>
+        <tr><td class="lbl">SUKET Kematian Rumah Sakit</td><td class="sep">:</td><td>${suketHtml}</td></tr>
         <tr><td class="lbl">Penyebab</td><td class="sep">:</td><td>${escapeHtml(meta.death_cause || 'Sakit')}</td></tr>
       </table>
-      ${letter.content ? `<p class="para">${escapeHtml(letter.content).replace(/\n/g, '<br/>')}</p>` : ''}
-      <p class="para">Surat keterangan ini dibuat berdasarkan laporan dari pihak keluarga (ahli waris) agar dapat dipergunakan sebagaimana mestinya dengan penuh tanggung jawab.</p>
-      <div class="sign-row">
-        <div class="sign-col">
-          <p>Mengetahui,<br/>Ketua RW. 06</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">Willy F. Jassin</p>
-        </div>
-        <div class="sign-col">
-          <p>Tangerang, ${escapeHtml(dateFormatted)}<br/>Ketua RT. 003</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">${escapeHtml(ketua)}</p>
-        </div>
-      </div>
+      <p class="para">Surat keterangan ini dibuat berdasarkan laporan dari pihak keluarga (ahli waris) dan untuk dipergunakan sebagaimana mestinya.</p>
+      <p class="para">Demikian surat keterangan ini kami buat agar dapat digunakan dengan penuh tanggung jawab.</p>
+      ${getRtRwSignatureHtml(dateFormatted, ketua)}
     `;
   } else if (tpl === 'surat_undangan') {
     bodyHtml = `
       <div class="und-meta">
         <table>
-          <tr><td class="lbl">Nomor</td><td class="sep">:</td><td>${escapeHtml(letter.letter_number || '-')}</td><td class="right">${escapeHtml(dateFormatted)}</td></tr>
+          <tr><td class="lbl">Nomor</td><td class="sep">:</td><td>${escapeHtml(letter.letter_number || '-')}</td><td class="right">Tangerang, ${escapeHtml(dateFormatted)}</td></tr>
           <tr><td class="lbl">Hal</td><td class="sep">:</td><td colspan="2"><strong>${escapeHtml(letter.subject || '-')}</strong></td></tr>
         </table>
       </div>
       <p class="para" style="margin-top:14px;">Yth. <strong>${escapeHtml(letter.recipient_name || 'Bapak/Ibu Warga RT. 003')}</strong><br/>di Tempat</p>
       <p class="para">Assalamu’alaikum Warahmatullahi Wabarakatuh,</p>
       <p class="para">${escapeHtml(letter.content || '').replace(/\n/g, '<br/>')}</p>
-      <table class="bio" style="margin-left:16px;">
-        <tr><td class="lbl">Hari / Tanggal</td><td class="sep">:</td><td><strong>${escapeHtml(meta.event_date ? formatDayDateIndonesian(meta.event_date) : '-')}</strong></td></tr>
+      <table class="bio bio-death">
+        <tr><td class="lbl">Hari/Tanggal</td><td class="sep">:</td><td><strong>${escapeHtml(meta.event_date ? formatDayDateIndonesian(meta.event_date) : '-')}</strong></td></tr>
         <tr><td class="lbl">Waktu</td><td class="sep">:</td><td>${escapeHtml(meta.event_time || '-')}</td></tr>
         <tr><td class="lbl">Tempat</td><td class="sep">:</td><td>${escapeHtml(meta.event_place || '-')}</td></tr>
         ${meta.event_agenda ? `<tr><td class="lbl">Agenda</td><td class="sep">:</td><td>${escapeHtml(meta.event_agenda).replace(/\n/g, '<br/>')}</td></tr>` : ''}
       </table>
       <p class="para">Demikian undangan ini kami sampaikan. Atas perhatian, kehadiran, dan kerja sama Bapak/Ibu, kami ucapkan terima kasih.</p>
       <p class="para">Wassalamu’alaikum Warahmatullahi Wabarakatuh.</p>
-      <div class="sign-row single">
-        <div class="sign-col">
-          <p>Cipondoh, ${escapeHtml(dateFormatted)}<br/>Ketua RT. 003,</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">${escapeHtml(ketua)}</p>
-        </div>
-      </div>
+      <p class="sign-date">Tangerang, ${escapeHtml(dateFormatted)}</p>
+      <table class="sign-table">
+        <tr><td></td><td>Ketua RT. 003</td></tr>
+        <tr><td class="sign-space"></td><td class="sign-space"></td></tr>
+        <tr><td></td><td>${escapeHtml(ketua)}</td></tr>
+      </table>
     `;
   } else {
-    // Surat Edaran or Surat Keputusan
     const isSK = tpl === 'surat_keputusan';
     bodyHtml = `
       <div class="doc-head">
@@ -257,18 +315,21 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
       ${!isSK ? `<p class="para">Yth. <strong>${escapeHtml(letter.recipient_name || 'Bapak/Ibu Warga RT 003')}</strong></p><p class="para">Assalamu’alaikum Warahmatullahi Wabarakatuh,</p>` : ''}
       <div class="para" style="white-space:pre-line;">${escapeHtml(letter.content || '')}</div>
       ${!isSK ? '<p class="para">Demikian surat edaran ini kami sampaikan. Atas perhatian dan kerja sama Bapak/Ibu sekalian, kami ucapkan terima kasih.<br/>Wassalamu’alaikum Warahmatullahi Wabarakatuh.</p>' : ''}
-      <div class="sign-row">
-        <div class="sign-col">
-          <p>&nbsp;<br/>Sekretaris RT 003,</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">${escapeHtml(sekretaris)}</p>
-        </div>
-        <div class="sign-col">
-          <p>Cipondoh, ${escapeHtml(dateFormatted)}<br/>Ketua RT 003,</p>
-          <div class="sign-space"></div>
-          <p class="sign-name">${escapeHtml(ketua)}</p>
-        </div>
-      </div>
+      <p class="sign-date">Tangerang, ${escapeHtml(dateFormatted)}</p>
+      <table class="sign-table">
+        <tr>
+          <td>Sekretaris RT. 003</td>
+          <td>Ketua RT. 003</td>
+        </tr>
+        <tr>
+          <td class="sign-space"></td>
+          <td class="sign-space"></td>
+        </tr>
+        <tr>
+          <td>${escapeHtml(sekretaris)}</td>
+          <td>${escapeHtml(ketua)}</td>
+        </tr>
+      </table>
       <div class="tembusan"><strong>Tembusan:</strong><br/>Ketua RW 06 – Kelurahan Cipondoh, Kota Tangerang</div>
     `;
   }
@@ -278,42 +339,160 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(letter.letter_number || 'Surat Resmi RT 003')}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    @page { size: A4; margin: 18mm 20mm; }
-    body { font-family: 'Times New Roman', Times, serif; color: #111827; font-size: 12pt; line-height: 1.5; margin: 20px auto; max-width: 740px; }
-    .kop { text-align: center; border-bottom: 3px double #111827; padding-bottom: 10px; margin-bottom: 18px; }
-    .kop-title { font-size: 13pt; font-weight: bold; letter-spacing: 0.3px; }
-    .kop-sub { font-size: 11.5pt; font-weight: bold; }
-    .kop-meta { font-size: 10pt; font-style: italic; margin-top: 2px; }
-    .doc-head { text-align: center; margin-bottom: 16px; }
-    .doc-head h2 { margin: 0; font-size: 13pt; text-decoration: underline; letter-spacing: 0.5px; }
-    .doc-head .nomor { margin: 3px 0 0; font-size: 11.5pt; }
-    .doc-head .tentang { margin: 10px 0 0; font-size: 11.5pt; }
-    .para { text-align: justify; margin: 10px 0; }
-    .section-lbl { font-weight: bold; margin: 14px 0 6px; }
-    table.bio { width: 100%; border-collapse: collapse; margin: 8px 0 12px; }
-    table.bio td { padding: 3px 4px; vertical-align: top; }
-    table.bio td.lbl { width: 175px; }
-    table.bio td.sep { width: 14px; }
+    @page { size: A4; margin: 18mm 20mm 20mm 25mm; }
+    body {
+      font-family: 'Arial Nova Cond', 'Arial Narrow', 'Roboto Condensed', Arial, sans-serif;
+      color: #000000;
+      font-size: 11pt;
+      line-height: 1.32;
+      margin: 20px auto;
+      max-width: 700px;
+    }
+    .kop {
+      position: relative;
+      min-height: 98px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .kop-logo {
+      position: absolute;
+      left: 6px;
+      top: 0;
+      width: 92px;
+      height: 92px;
+      object-fit: contain;
+    }
+    .kop-text {
+      text-align: center;
+      width: 100%;
+    }
+    .kop-title {
+      font-size: 11pt;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .kop-spacer {
+      height: 10px;
+    }
+    .kop-meta {
+      font-size: 10pt;
+      font-weight: 400;
+      line-height: 1.22;
+    }
+    .kop-line {
+      height: 2px;
+      background-color: #a0a0a0;
+      margin: 8px 0 18px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .doc-head {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+    .doc-head h2 {
+      margin: 0;
+      font-size: 11pt;
+      font-weight: 700;
+      text-decoration: none;
+      line-height: 1.25;
+    }
+    .doc-head .nomor {
+      margin: 0;
+      font-size: 11pt;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .doc-head .tentang {
+      margin: 10px 0 0;
+      font-size: 11pt;
+    }
+    .para {
+      text-align: justify;
+      margin: 11px 0;
+    }
+    .sec-heading {
+      display: flex;
+      align-items: baseline;
+      font-weight: 700;
+      margin: 13px 0 7px 14px;
+    }
+    .sec-heading .sec-num {
+      display: inline-block;
+      width: 24px;
+      flex-shrink: 0;
+    }
+    .death-sub {
+      margin: 4px 0 6px 38px;
+    }
+    table.bio {
+      border-collapse: collapse;
+      margin: 6px 0 12px;
+    }
+    table.bio-death {
+      margin-left: 38px;
+      width: calc(100% - 38px);
+    }
+    table.bio-sp {
+      margin-left: 10px;
+      width: calc(100% - 10px);
+    }
+    table.bio td {
+      padding: 1.5px 2px;
+      vertical-align: top;
+      text-align: justify;
+    }
+    table.bio-death td.lbl {
+      width: 190px;
+      text-align: left;
+    }
+    table.bio-sp td.lbl {
+      width: 170px;
+      text-align: left;
+    }
+    table.bio td.sep {
+      width: 14px;
+      text-align: center;
+    }
+    .purpose-text {
+      text-align: center;
+      font-weight: 700;
+      margin: 14px 0;
+    }
     .und-meta table { width: 100%; border-collapse: collapse; }
     .und-meta td { padding: 2px 4px; vertical-align: top; }
     .und-meta td.lbl { width: 70px; }
     .und-meta td.sep { width: 12px; }
     .und-meta td.right { text-align: right; white-space: nowrap; }
-    .purpose-box { margin: 10px 20px; padding: 10px 14px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: bold; text-align: center; }
-    .sign-row { display: flex; justify-content: space-between; margin-top: 32px; page-break-inside: avoid; }
-    .sign-row.single { justify-content: flex-end; }
-    .sign-col { width: 240px; text-align: center; }
-    .sign-col p { margin: 0; }
-    .sign-space { height: 68px; }
-    .sign-name { font-weight: bold; text-decoration: underline; }
-    .tembusan { margin-top: 24px; font-size: 10.5pt; }
+    .sign-date {
+      text-align: right;
+      margin: 18px 0 2px;
+    }
+    table.sign-table {
+      width: 100%;
+      border-collapse: collapse;
+      page-break-inside: avoid;
+    }
+    table.sign-table td {
+      width: 50%;
+      text-align: center;
+      vertical-align: top;
+      padding: 0;
+    }
+    table.sign-table td.sign-space {
+      height: 76px;
+    }
+    .tembusan { margin-top: 22px; font-size: 10pt; }
     .noprint { text-align: right; margin-bottom: 12px; font-family: Arial, sans-serif; }
     .noprint button { background: #047857; color: #fff; border: none; padding: 9px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 12px; }
     @media print {
       body { margin: 0; max-width: none; }
       .noprint { display: none; }
-      .purpose-box { background: transparent; border: none; }
     }
   </style>
 </head>

@@ -61,6 +61,8 @@ const EMPTY_OFFICIAL_LETTER = {
   death_date: '',
   death_time: '',
   death_place: '',
+  death_suket_number: '',
+  death_suket_date: '',
   death_cause: 'Sakit',
   event_date: '',
   event_time: 'Pukul 09.00 s.d. selesai WIB',
@@ -259,6 +261,8 @@ export default function SecretariatManager({
             death_date: d.death_date || '',
             death_time: d.death_time || '',
             death_place: d.death_place || '',
+            death_suket_number: d.death_suket_number || '',
+            death_suket_date: d.death_suket_date || '',
             death_cause: d.death_cause || 'Sakit',
           }
         : {};
@@ -372,6 +376,8 @@ export default function SecretariatManager({
       death_date: m.death_date || '',
       death_time: m.death_time || '',
       death_place: m.death_place || '',
+      death_suket_number: m.death_suket_number || '',
+      death_suket_date: m.death_suket_date || '',
       death_cause: m.death_cause || 'Sakit',
       event_date: m.event_date || '',
       event_time: m.event_time || '',
@@ -412,6 +418,8 @@ export default function SecretariatManager({
               death_date: letterForm.death_date,
               death_time: letterForm.death_time,
               death_place: letterForm.death_place,
+              death_suket_number: letterForm.death_suket_number,
+              death_suket_date: letterForm.death_suket_date,
               death_cause: letterForm.death_cause,
             }
           : letterForm.template_type === 'surat_undangan'
@@ -429,7 +437,11 @@ export default function SecretariatManager({
         letter_number: letterForm.letter_number.trim(),
         letter_date: letterForm.letter_date,
         template_type: letterForm.template_type,
-        subject: letterForm.subject.trim(),
+        subject:
+          letterForm.subject.trim() ||
+          (letterForm.template_type === 'surat_kematian'
+            ? 'Surat Keterangan Kematian'
+            : LETTER_TEMPLATE_META[letterForm.template_type]?.label || 'Surat Resmi'),
         recipient_name: letterForm.recipient_name.trim() || null,
         recipient_nik: letterForm.recipient_nik.trim() || null,
         recipient_gender: letterForm.recipient_gender || null,
@@ -437,7 +449,11 @@ export default function SecretariatManager({
         recipient_religion: letterForm.recipient_religion.trim() || null,
         recipient_occupation: letterForm.recipient_occupation.trim() || null,
         recipient_address: letterForm.recipient_address.trim() || null,
-        content: letterForm.content.trim(),
+        content:
+          letterForm.content.trim() ||
+          (letterForm.template_type === 'surat_kematian'
+            ? 'Surat Keterangan Kematian berdasarkan laporan ahli waris'
+            : ''),
         extra_meta: extraMeta,
       };
 
@@ -1440,7 +1456,7 @@ export default function SecretariatManager({
                       onChange={(e) =>
                         setLetterForm({ ...letterForm, death_time: e.target.value })
                       }
-                      placeholder="Pukul 02.23 WIB"
+                      placeholder="Pukul 06.16 WIB"
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                     />
                   </div>
@@ -1454,7 +1470,7 @@ export default function SecretariatManager({
                       onChange={(e) =>
                         setLetterForm({ ...letterForm, death_place: e.target.value })
                       }
-                      placeholder="RS Primaya Tangerang / Rumah"
+                      placeholder="RSUD Kota Tangerang / Rumah"
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                     />
                   </div>
@@ -1465,6 +1481,39 @@ export default function SecretariatManager({
                       value={letterForm.death_cause}
                       onChange={(e) =>
                         setLetterForm({ ...letterForm, death_cause: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Nomor SUKET Kematian Rumah Sakit
+                    </label>
+                    <input
+                      type="text"
+                      value={letterForm.death_suket_number}
+                      onChange={(e) =>
+                        setLetterForm({
+                          ...letterForm,
+                          death_suket_number: e.target.value,
+                        })
+                      }
+                      placeholder="3671208/073/12941 IPJ RSUD-KT/XI/2026 (atau -)"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">
+                      Tanggal SUKET Rumah Sakit (Opsional)
+                    </label>
+                    <input
+                      type="date"
+                      value={letterForm.death_suket_date}
+                      onChange={(e) =>
+                        setLetterForm({
+                          ...letterForm,
+                          death_suket_date: e.target.value,
+                        })
                       }
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                     />
@@ -1526,21 +1575,23 @@ export default function SecretariatManager({
                 </div>
               )}
 
-              <div>
-                <label className="mb-1 block font-bold text-slate-700">
-                  {letterForm.template_type === 'surat_pengantar'
-                    ? 'Keperluan Surat Pengantar *'
-                    : 'Isi / Uraian Surat *'}
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  value={letterForm.content}
-                  onChange={(e) => setLetterForm({ ...letterForm, content: e.target.value })}
-                  placeholder="Tuliskan keperluan atau isi surat resmi..."
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-              </div>
+              {letterForm.template_type !== 'surat_kematian' && (
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">
+                    {letterForm.template_type === 'surat_pengantar'
+                      ? 'Keperluan Surat Pengantar *'
+                      : 'Isi / Uraian Surat *'}
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={letterForm.content}
+                    onChange={(e) => setLetterForm({ ...letterForm, content: e.target.value })}
+                    placeholder="Tuliskan keperluan atau isi surat resmi..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
 
               <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
                 <button
@@ -1729,11 +1780,12 @@ function RequestLetterCard({
               <strong>{citizenPhone || '-'}</strong>
             </p>
             {d.death_date && (
-              <p className="text-rose-800">
+              <p className="text-rose-800 sm:col-span-2">
                 <span className="text-rose-500">Wafat:</span>{' '}
                 <strong>
                   {formatDate(d.death_date)} {d.death_time ? `(${d.death_time})` : ''} •{' '}
                   {d.death_place || '-'} ({d.death_cause || '-'})
+                  {d.death_suket_number ? ` • SUKET RS: ${d.death_suket_number}` : ''}
                 </strong>
               </p>
             )}

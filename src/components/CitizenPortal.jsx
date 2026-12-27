@@ -140,6 +140,8 @@ export default function CitizenPortal({
     death_date: '',
     death_time: '',
     death_place: '',
+    death_suket_number: '',
+    death_suket_date: '',
     death_cause: 'Sakit',
   });
   const [submittingLetter, setSubmittingLetter] = useState(false);
@@ -647,7 +649,7 @@ export default function CitizenPortal({
       if (!letterForm.house_address.trim()) {
         throw new Error('Alamat unit rumah (Jalan / Blok / Nomor) wajib diisi.');
       }
-      if (!letterForm.purpose.trim()) {
+      if (!isDeathLetter && !letterForm.purpose.trim()) {
         throw new Error('Keperluan / uraian surat wajib diisi.');
       }
       if (letterForm.nik && !/^\d{16}$/.test(letterForm.nik.trim())) {
@@ -691,10 +693,18 @@ export default function CitizenPortal({
               death_date: letterForm.death_date || '',
               death_time: letterForm.death_time.trim() || '',
               death_place: letterForm.death_place.trim() || '',
+              death_suket_number: letterForm.death_suket_number.trim() || '',
+              death_suket_date: letterForm.death_suket_date || '',
               death_cause: letterForm.death_cause.trim() || 'Sakit',
             }
           : {}),
       };
+
+      const finalPurpose =
+        letterForm.purpose.trim() ||
+        (isDeathLetter
+          ? 'Penerbitan Surat Keterangan Kematian berdasarkan laporan ahli waris'
+          : '');
 
       const { error } = await supabase.from('letter_requests').insert({
         user_id: user.id,
@@ -702,7 +712,7 @@ export default function CitizenPortal({
         applicant_name: letterForm.applicant_name.trim(),
         house_address: letterForm.house_address.trim(),
         letter_type: letterForm.letter_type,
-        purpose: letterForm.purpose.trim(),
+        purpose: finalPurpose,
         applicant_details: applicantDetails,
         attachments: uploadedAttachments,
       });
@@ -714,6 +724,8 @@ export default function CitizenPortal({
         death_date: '',
         death_time: '',
         death_place: '',
+        death_suket_number: '',
+        death_suket_date: '',
         death_cause: 'Sakit',
       }));
       setPendingLetterFiles([]);
@@ -1980,12 +1992,12 @@ export default function CitizenPortal({
                 {letterForm.letter_type.toLowerCase().includes('kematian') && (
                   <div className="space-y-3 rounded-2xl border border-slate-300 bg-slate-100/70 p-3.5">
                     <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
-                      Detail Keterangan Kematian
+                      Detail II. Keterangan Meninggal Dunia
                     </p>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Tanggal Meninggal *
+                          Hari / Tanggal Meninggal *
                         </label>
                         <input
                           type="date"
@@ -1999,7 +2011,7 @@ export default function CitizenPortal({
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Pukul / Jam Meninggal
+                          Waktu Meninggal
                         </label>
                         <input
                           type="text"
@@ -2007,7 +2019,7 @@ export default function CitizenPortal({
                           onChange={(e) =>
                             setLetterForm({ ...letterForm, death_time: e.target.value })
                           }
-                          placeholder="08.30 WIB"
+                          placeholder="Pukul 06.16 WIB"
                           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                         />
                       </div>
@@ -2027,7 +2039,7 @@ export default function CitizenPortal({
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Penyebab / Keterangan
+                          Penyebab
                         </label>
                         <input
                           type="text"
@@ -2035,7 +2047,40 @@ export default function CitizenPortal({
                           onChange={(e) =>
                             setLetterForm({ ...letterForm, death_cause: e.target.value })
                           }
-                          placeholder="Sakit / Usia lanjut"
+                          placeholder="Sakit"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Nomor SUKET Kematian Rumah Sakit (isi &ldquo;-&rdquo; bila wafat di rumah)
+                        </label>
+                        <input
+                          type="text"
+                          value={letterForm.death_suket_number}
+                          onChange={(e) =>
+                            setLetterForm({
+                              ...letterForm,
+                              death_suket_number: e.target.value,
+                            })
+                          }
+                          placeholder="Contoh: 3671208/073/12941 IPJ RSUD-KT/XI/2026"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Tanggal SUKET Kematian Rumah Sakit (Opsional)
+                        </label>
+                        <input
+                          type="date"
+                          value={letterForm.death_suket_date}
+                          onChange={(e) =>
+                            setLetterForm({
+                              ...letterForm,
+                              death_suket_date: e.target.value,
+                            })
+                          }
                           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                         />
                       </div>
@@ -2045,14 +2090,20 @@ export default function CitizenPortal({
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    4. Keperluan &amp; Uraian Surat *
+                    {letterForm.letter_type.toLowerCase().includes('kematian')
+                      ? '4. Catatan Pengantar untuk Sekretaris RT (Opsional — tidak tercetak di surat)'
+                      : '4. Keperluan & Uraian Surat *'}
                   </label>
                   <textarea
-                    rows={3}
-                    required
+                    rows={letterForm.letter_type.toLowerCase().includes('kematian') ? 2 : 3}
+                    required={!letterForm.letter_type.toLowerCase().includes('kematian')}
                     value={letterForm.purpose}
                     onChange={(e) => setLetterForm({ ...letterForm, purpose: e.target.value })}
-                    placeholder="Contoh: Pengurusan perpanjangan KTP-el di Kelurahan Cipondoh / Pembuatan SKCK di Polres Metro Tangerang..."
+                    placeholder={
+                      letterForm.letter_type.toLowerCase().includes('kematian')
+                        ? 'Opsional: catatan bagi Sekretaris RT (naskah Surat Keterangan Kematian sudah otomatis mengikuti template baku RT 003)...'
+                        : 'Contoh: Mengurus Surat Keterangan Waris / Pengurusan perpanjangan KTP-el di Kelurahan Cipondoh...'
+                    }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>

@@ -13,6 +13,8 @@ import {
   Percent,
   X,
   CalendarRange,
+  FileImage,
+  ExternalLink,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -23,6 +25,7 @@ import {
   formatWhatsAppLink,
 } from '../utils/format';
 import { IPL_PAYER_LABELS } from '../utils/residents';
+import { openIplPaymentProof } from '../utils/payment';
 
 function addMonthsToPeriod(periodStr, offsetMonths) {
   const [y, m] = periodStr.split('-').map(Number);
@@ -609,7 +612,7 @@ export default function IplBillsManager({
                     </p>
                   </div>
 
-                  {(b.payment_method || b.payment_reference || b.admin_notes) && (
+                  {(b.payment_method || b.payment_reference || b.admin_notes || b.proof_path) && (
                     <div className="mt-2.5 text-[11px] text-slate-600">
                       {(b.payment_method || b.payment_reference) && (
                         <p className="font-medium text-slate-700">
@@ -618,6 +621,26 @@ export default function IplBillsManager({
                       )}
                       {b.admin_notes && (
                         <p className="italic text-slate-500">Catatan: {b.admin_notes}</p>
+                      )}
+                      {b.proof_path && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await openIplPaymentProof(b.proof_path);
+                            } catch (err) {
+                              onNotify?.(
+                                err.message || 'Gagal membuka bukti transfer warga.',
+                                'error'
+                              );
+                            }
+                          }}
+                          className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                        >
+                          <FileImage className="h-3.5 w-3.5" />
+                          Lihat Bukti Transfer
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
                       )}
                     </div>
                   )}
@@ -770,6 +793,26 @@ export default function IplBillsManager({
                           <p className="mt-0.5 text-[11px] italic text-slate-500">
                             Catatan: {b.admin_notes}
                           </p>
+                        )}
+                        {b.proof_path && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await openIplPaymentProof(b.proof_path);
+                              } catch (err) {
+                                onNotify?.(
+                                  err.message || 'Gagal membuka bukti transfer warga.',
+                                  'error'
+                                );
+                              }
+                            }}
+                            className="mt-1 inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-bold text-sky-800 hover:bg-sky-100"
+                          >
+                            <FileImage className="h-3 w-3" />
+                            Lihat Bukti Bayar
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </button>
                         )}
                       </td>
                       {perms.canManageIplBills && (

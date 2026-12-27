@@ -30,6 +30,12 @@ import {
   Paperclip,
   ThumbsUp,
   RotateCcw,
+  Copy,
+  Check,
+  QrCode,
+  Download,
+  ZoomIn,
+  Building2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -72,6 +78,12 @@ import {
   uploadLetterAttachment,
   uploadReportAttachment,
 } from '../utils/secretariat';
+import {
+  downloadQrisImage,
+  getSignedQrisImageUrl,
+  openIplPaymentProof,
+  uploadIplPaymentProof,
+} from '../utils/payment';
 import LetterLivePreview from './LetterLivePreview';
 
 export default function CitizenPortal({
@@ -132,6 +144,14 @@ export default function CitizenPortal({
     payment_method: 'Transfer Bank',
     payment_reference: '',
   });
+  const [payProofFile, setPayProofFile] = useState(null);
+  const [submittingPay, setSubmittingPay] = useState(false);
+
+  // Private Payment Channel (Bank Account & Official QRIS — verified residents only)
+  const [paymentChannel, setPaymentChannel] = useState(null);
+  const [qrisSignedUrl, setQrisSignedUrl] = useState(null);
+  const [copiedAccount, setCopiedAccount] = useState(false);
+  const [qrisLightboxOpen, setQrisLightboxOpen] = useState(false);
 
   const [letterForm, setLetterForm] = useState({
     letter_type: LETTER_TYPES[0],
@@ -177,7 +197,8 @@ export default function CitizenPortal({
     if (!user) return;
     setLoading(true);
     try {
-      const [houseRes, letterRes, reportRes] = await Promise.all([
+      const canSeePaymentChannel = Boolean(profile?.is_verified || perms.isPengurus);
+      const [houseRes, letterRes, reportRes, payChannelRes] = await Promise.all([
         profile?.household_id
           ? supabase
               .from('households')
@@ -199,12 +220,25 @@ export default function CitizenPortal({
           .select('*')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
+        canSeePaymentChannel
+          ? supabase.from('rt_payment_channels').select('*').eq('id', 1).maybeSingle()
+          : Promise.resolve({ data: null }),
       ]);
 
       const h = houseRes.data || null;
       setHousehold(h);
       setLetters(letterRes.data || []);
       setReports(reportRes.data || []);
+
+      const pc = payChannelRes?.data || null;
+      setPaymentChannel(pc);
+      if (pc?.qris_image_path) {
+        getSignedQrisImageUrl(pc.qris_image_path)
+          .then((u) => setQrisSignedUrl(u))
+          .catch(() => setQrisSignedUrl(null));
+      } else {
+        setQrisSignedUrl(null);
+      }
 
       if (h) {
         setHouseForm({
@@ -553,33 +587,65 @@ export default function CitizenPortal({
     }
   };
 
-  // Confirm IPL Payment
+  // Copy Bank Account Number
+  const handleCopyAccountNumber = async () => {
+    const acc = paymentChannel?.account_number?.trim();
+    if (!acc) return;
+    try {
+      await navigator.clipboard.writeText(acc);
+      setCopiedAccount(true);
+      onNotify?.(`Nomor rekening ${acc} berhasil disalin!`, 'success');
+      setTimeout(() => setCopiedAccount(false), 2500);
+    } catch {
+      onNotify?.(`Salin manual nomor rekening: ${acc}`, 'info');
+    }
+  };
+
+  // Confirm IPL Payment (with optional compressed Transfer/QRIS Proof Photo)
   const handleConfirmPayment = async (e) => {
     e.preventDefault();
     if (!confirmingBill) return;
+    setSubmittingPay(true);
     try {
-      if (!payForm.payment_reference.trim()) {
-        throw new Error('Mohon isi nomor referensi / keterangan bukti transfer.');
+      if (!payForm.payment_reference.trim() && !payProofFile) {
+        throw new Error(
+          'Mohon isi nomor referensi / keterangan atau unggah foto bukti transfer/QRIS.'
+        );
       }
+
+      let proofPath = confirmingBill.proof_path || null;
+      if (payProofFile) {
+        proofPath = await uploadIplPaymentProof(
+          payProofFile,
+          confirmingBill.household_id || household?.id,
+          confirmingBill.id
+        );
+      }
+
       const { error } = await supabase
         .from('ipl_bills')
         .update({
           status: 'menunggu_verifikasi',
           payment_method: payForm.payment_method,
-          payment_reference: payForm.payment_reference.trim(),
+          payment_reference:
+            payForm.payment_reference.trim() || 'Terlampir foto bukti transfer/QRIS',
+          proof_path: proofPath,
           paid_at: new Date().toISOString(),
         })
         .eq('id', confirmingBill.id);
       if (error) throw error;
       setConfirmingBill(null);
       setPayForm({ payment_method: 'Transfer Bank', payment_reference: '' });
+      setPayProofFile(null);
       onNotify?.(
-        'Konfirmasi pembayaran berhasil dikirim. Bendahara RT akan segera memverifikasi.',
+        'Konfirmasi pembayaran & bukti transaksi berhasil dikirim. Bendahara RT akan segera memverifikasi.',
         'success'
       );
       await loadPrivateData();
     } catch (err) {
       onNotify?.(err.message || 'Gagal mengirim konfirmasi pembayaran.', 'error');
+    } finally {
+      setSubmittingPay(false);
     }
   };
 
@@ -1697,10 +1763,159 @@ export default function CitizenPortal({
               )}
             </div>
 
-            <div className="mt-4 rounded-xl bg-slate-50 p-3.5 text-xs text-slate-600">
-              <p className="font-bold text-slate-800">{rtProfile?.bank_info}</p>
-              <p className="mt-0.5">{rtProfile?.qris_note}</p>
-            </div>
+            {/* Kartu Informasi Rekening Kas & QRIS Resmi (Privat — Khusus Warga RT 003 Terverifikasi) */}
+            {!profile?.is_verified && !perms.isPengurus ? (
+              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div>
+                  <p className="font-extrabold">
+                    Nomor Rekening &amp; QRIS Resmi Dilindungi (Khusus Warga Terverifikasi)
+                  </p>
+                  <p className="mt-0.5 leading-relaxed">
+                    Demi keamanan kas RT, rincian nomor rekening dan kode QRIS resmi RT 003 akan
+                    tampil otomatis setelah akun Anda diverifikasi oleh Pengurus RT.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 overflow-hidden rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/50">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-900/5 px-4 py-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
+                    <Building2 className="h-4 w-4 text-emerald-700" />
+                    Kanal Pembayaran Resmi Kas RT 003 / RW 06
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                    <Lock className="h-2.5 w-2.5 text-emerald-600" />
+                    Privat Warga Terverifikasi
+                  </span>
+                </div>
+
+                <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-12">
+                  {/* Transfer Bank */}
+                  <div className="flex flex-col justify-between space-y-3 lg:col-span-7">
+                    {paymentChannel?.account_number ? (
+                      <div className="rounded-xl border border-emerald-200/70 bg-white p-4 shadow-2xs">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                          Transfer Bank • {paymentChannel.bank_name || 'Bank Resmi RT 003'}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-mono text-xl font-black tracking-wider text-slate-900 sm:text-2xl">
+                            {paymentChannel.account_number}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleCopyAccountNumber}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                              copiedAccount
+                                ? 'bg-emerald-600 text-white'
+                                : 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {copiedAccount ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" />
+                                Tersalin
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                Salin No. Rekening
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <p className="mt-1.5 text-xs text-slate-600">
+                          Atas Nama:{' '}
+                          <strong className="text-slate-900">
+                            {paymentChannel.account_holder || 'Kas RT 003 / RW 06'}
+                          </strong>
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-white/80 p-4 text-xs text-slate-600">
+                        <p className="font-bold text-slate-800">
+                          Nomor rekening belum diatur oleh Bendahara RT
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          Pengurus dapat mengisi rincian nomor rekening &amp; QRIS melalui{' '}
+                          <em>Panel Admin → Ringkasan</em>.
+                        </p>
+                      </div>
+                    )}
+
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      {paymentChannel?.payment_instructions ||
+                        rtProfile?.qris_note ||
+                        'Jatuh tempo pembayaran IPL adalah tanggal 25 setiap bulan. Warga diperkenankan membayar rapel di muka dan melampirkan bukti transfer di Portal Warga untuk verifikasi Bendahara.'}
+                    </p>
+                  </div>
+
+                  {/* QRIS Resmi RT 003 */}
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-emerald-200/70 bg-white p-4 text-center shadow-2xs lg:col-span-5">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                      <QrCode className="h-4 w-4 text-emerald-700" />
+                      <span>QRIS Resmi RT 003</span>
+                    </div>
+
+                    {qrisSignedUrl ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setQrisLightboxOpen(true)}
+                          className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white p-2 transition hover:border-emerald-400"
+                          title="Klik untuk memperbesar QRIS"
+                        >
+                          <img
+                            src={qrisSignedUrl}
+                            alt="QRIS Resmi Kas RT 003"
+                            className="h-36 w-auto object-contain sm:h-40"
+                          />
+                          <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
+                            <ZoomIn className="h-3 w-3" />
+                            Ketuk untuk perbesar
+                          </span>
+                        </button>
+                        <p className="mt-1.5 text-[11px] font-semibold text-slate-600">
+                          {paymentChannel?.qris_merchant_name ||
+                            'Kas RT 003 / RW 06 Taman Cipondoh Permai'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await downloadQrisImage(
+                                qrisSignedUrl,
+                                'QRIS-Kas-RT003-RW06.png'
+                              );
+                              onNotify?.(
+                                'Gambar QRIS diunduh. Bisa langsung di-upload dari aplikasi m-Banking / e-Wallet.',
+                                'success'
+                              );
+                            } catch (err) {
+                              onNotify?.(
+                                err.message || 'Gagal menyimpan gambar QRIS.',
+                                'error'
+                              );
+                            }
+                          }}
+                          className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Simpan Gambar QRIS ke HP
+                        </button>
+                      </>
+                    ) : (
+                      <div className="py-5 text-slate-400">
+                        <QrCode className="mx-auto h-9 w-9 text-slate-300" />
+                        <p className="mt-1.5 text-[11px] font-semibold">
+                          Gambar QRIS belum diunggah Bendahara
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {!household ? (
               <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
@@ -1743,12 +1958,33 @@ export default function CitizenPortal({
                             {formatRupiah(bill.amount)}
                           </span>
                         </div>
-                        {(bill.payment_reference || bill.admin_notes) && (
-                          <p className="mt-2 text-[11px] text-slate-600">
-                            {bill.payment_reference
-                              ? `${bill.payment_method || 'Bayar'}: ${bill.payment_reference}`
-                              : bill.admin_notes}
-                          </p>
+                        {(bill.payment_reference || bill.admin_notes || bill.proof_path) && (
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                            <span>
+                              {bill.payment_reference
+                                ? `${bill.payment_method || 'Bayar'}: ${bill.payment_reference}`
+                                : bill.admin_notes}
+                            </span>
+                            {bill.proof_path && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await openIplPaymentProof(bill.proof_path);
+                                  } catch (err) {
+                                    onNotify?.(
+                                      err.message || 'Gagal membuka bukti bayar.',
+                                      'error'
+                                    );
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-0.5 font-bold text-sky-800 hover:bg-sky-50"
+                              >
+                                <FileImage className="h-3 w-3" />
+                                Lihat Bukti
+                              </button>
+                            )}
+                          </div>
                         )}
                         {(bill.status === 'belum_bayar' || bill.status === 'tunggakan') && (
                           <button
@@ -1799,9 +2035,31 @@ export default function CitizenPortal({
                             </span>
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-500">
-                            {bill.payment_reference
-                              ? `${bill.payment_method || 'Bayar'}: ${bill.payment_reference}`
-                              : bill.admin_notes || '-'}
+                            <div>
+                              {bill.payment_reference
+                                ? `${bill.payment_method || 'Bayar'}: ${bill.payment_reference}`
+                                : bill.admin_notes || '-'}
+                            </div>
+                            {bill.proof_path && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await openIplPaymentProof(bill.proof_path);
+                                  } catch (err) {
+                                    onNotify?.(
+                                      err.message || 'Gagal membuka bukti bayar.',
+                                      'error'
+                                    );
+                                  }
+                                }}
+                                className="mt-1 inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-bold text-sky-800 hover:bg-sky-100"
+                              >
+                                <FileImage className="h-3 w-3" />
+                                Lihat Bukti Bayar
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </button>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-right">
                             {bill.status === 'belum_bayar' || bill.status === 'tunggakan' ? (
@@ -3554,7 +3812,7 @@ export default function CitizenPortal({
         </div>
       )}
 
-      {/* Modal Konfirmasi Pembayaran IPL */}
+      {/* Modal Konfirmasi Pembayaran IPL (dengan Unggah Foto Bukti Transfer/QRIS) */}
       {confirmingBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
@@ -3566,7 +3824,7 @@ export default function CitizenPortal({
               Nominal <strong>{formatRupiah(confirmingBill.amount)}</strong>
             </p>
 
-            <form onSubmit={handleConfirmPayment} className="mt-4 space-y-4">
+            <form onSubmit={handleConfirmPayment} className="mt-4 space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Metode Pembayaran
@@ -3585,11 +3843,10 @@ export default function CitizenPortal({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Nomor Referensi / Catatan Bukti Bayar *
+                  Nomor Referensi / Catatan Transfer
                 </label>
                 <input
                   type="text"
-                  required
                   value={payForm.payment_reference}
                   onChange={(e) =>
                     setPayForm({ ...payForm, payment_reference: e.target.value })
@@ -3598,22 +3855,115 @@ export default function CitizenPortal({
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
               </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Foto / Screenshot Bukti Transfer atau Struk QRIS (Disarankan)
+                </label>
+                {payProofFile ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <FileImage className="h-4 w-4 shrink-0 text-emerald-700" />
+                      <span className="truncate font-semibold text-slate-800">
+                        {payProofFile.name}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPayProofFile(null)}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/30 px-3 py-3 text-xs font-bold text-emerald-800 hover:bg-emerald-50">
+                    <Upload className="h-4 w-4 text-emerald-600" />
+                    <span>Pilih Screenshot / Foto Bukti Bayar (JPG, PNG, PDF)</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) setPayProofFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                )}
+                <p className="mt-1 text-[10.5px] text-slate-400">
+                  Otomatis dikompres &amp; disimpan privat (hanya dilihat Anda &amp; Bendahara RT).
+                </p>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setConfirmingBill(null)}
+                  onClick={() => {
+                    setConfirmingBill(null);
+                    setPayProofFile(null);
+                  }}
                   className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  disabled={submittingPay}
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
                 >
-                  Kirim ke Bendahara
+                  {submittingPay ? 'Mengunggah...' : 'Kirim ke Bendahara'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Lightbox Perbesar QRIS Resmi RT 003 */}
+      {qrisLightboxOpen && qrisSignedUrl && (
+        <div
+          onClick={() => setQrisLightboxOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-white p-5 text-center shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-extrabold text-slate-900">QRIS Resmi Kas RT 003</p>
+              <button
+                type="button"
+                onClick={() => setQrisLightboxOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <img
+              src={qrisSignedUrl}
+              alt="QRIS Resmi RT 003 Diperbesar"
+              className="mx-auto mt-3 max-h-[65vh] w-auto rounded-xl border border-slate-200 object-contain"
+            />
+            <p className="mt-2 text-xs font-bold text-slate-700">
+              {paymentChannel?.qris_merchant_name || 'Kas RT 003 / RW 06 Taman Cipondoh Permai'}
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadQrisImage(qrisSignedUrl, 'QRIS-Kas-RT003-RW06.png');
+                  onNotify?.('Gambar QRIS berhasil disimpan ke perangkat Anda.', 'success');
+                } catch (err) {
+                  onNotify?.(err.message || 'Gagal menyimpan gambar QRIS.', 'error');
+                }
+              }}
+              className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
+            >
+              <Download className="h-4 w-4" />
+              Simpan Gambar QRIS
+            </button>
           </div>
         </div>
       )}

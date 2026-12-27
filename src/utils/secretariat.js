@@ -169,12 +169,55 @@ export function inferTemplateFromRequestType(letterTypeStr) {
   return 'surat_pengantar';
 }
 
-export function getNextSequenceForCode(existingLetters, code, year) {
+export const LETTER_CODES_META = [
+  { code: 'SP', label: 'Surat Pengantar' },
+  { code: 'KET', label: 'Surat Keterangan (Umum / Domisili / Kematian / Belum Menikah)' },
+  { code: 'SE', label: 'Surat Edaran' },
+  { code: 'UND', label: 'Surat Undangan Warga' },
+  { code: 'KEP', label: 'Surat Keputusan Ketua RT' },
+];
+
+export function parseSequenceFromLetterNumber(letterNumber) {
+  const raw = String(letterNumber || '').trim();
+  if (!raw) return null;
+  // Matches KODE-05/RT.003/... (e.g. KET-05/..., SP-12/..., KEP-01/...)
+  const prefixMatch = raw.match(/^[A-Za-z]+-(\d+)(?:\/|$)/);
+  if (prefixMatch) {
+    const n = Number(prefixMatch[1]);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  // Fallback for legacy format 05/KET/RT.003/...
+  const legacyMatch = raw.match(/^(\d+)\/[A-Za-z]+/);
+  if (legacyMatch) {
+    const n = Number(legacyMatch[1]);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+export function getNextSequenceForCode(
+  existingLetters,
+  code,
+  year,
+  numberOffsetsByYear = {}
+) {
+  const yearKey = String(year);
+  const manualLast = Math.max(0, Number(numberOffsetsByYear?.[yearKey]?.[code] || 0));
+
   const sameBucket = (existingLetters || []).filter(
     (l) => l.letter_code === code && Number(l.letter_year) === Number(year)
   );
-  if (sameBucket.length === 0) return 1;
-  return Math.max(...sameBucket.map((l) => Number(l.seq_number || 0))) + 1;
+  const maxInAgenda =
+    sameBucket.length === 0
+      ? 0
+      : Math.max(
+          ...sameBucket.map((l) => {
+            const parsed = parseSequenceFromLetterNumber(l.letter_number);
+            return Math.max(Number(l.seq_number || 0), Number(parsed || 0));
+          })
+        );
+
+  return Math.max(manualLast, maxInAgenda) + 1;
 }
 
 export function buildOfficialLetterNumber(code, seqNumber, dateStr) {

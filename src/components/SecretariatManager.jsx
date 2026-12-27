@@ -24,6 +24,7 @@ import {
   ExternalLink,
   ThumbsUp,
   Zap,
+  Settings2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -38,6 +39,7 @@ import {
 import { maskNik, openKkDocument } from '../utils/residents';
 import { getRoleMeta } from '../utils/roles';
 import {
+  LETTER_CODES_META,
   LETTER_TEMPLATE_META,
   MARITAL_CERT_VARIANTS,
   buildOfficialLetterNumber,
@@ -48,6 +50,7 @@ import {
   isBelumMenikahRequestType,
   openLetterAttachment,
   openReportAttachment,
+  parseSequenceFromLetterNumber,
   printOfficialLetterPdf,
   printPerformanceReportPdf,
 } from '../utils/secretariat';
@@ -99,9 +102,17 @@ export default function SecretariatManager({
   );
 
   const [officialLetters, setOfficialLetters] = useState([]);
+  const [numberOffsetsByYear, setNumberOffsetsByYear] = useState({});
   const [perfReports, setPerfReports] = useState([]);
   const [allMembers, setAllMembers] = useState([]);
   const [loadingExtra, setLoadingExtra] = useState(false);
+
+  // Starting Number / Mid-Year Migration Modal
+  const [offsetModalOpen, setOffsetModalOpen] = useState(false);
+  const [offsetYear, setOffsetYear] = useState(new Date().getFullYear());
+  const [offsetForm, setOffsetForm] = useState({ SP: 0, KET: 0, SE: 0, UND: 0, KEP: 0 });
+  const [offsetNotes, setOffsetNotes] = useState('');
+  const [savingOffsets, setSavingOffsets] = useState(false);
 
   // Agenda Filter & Create/Edit Modal
   const [agendaCodeFilter, setAgendaCodeFilter] = useState('ALL');
@@ -146,12 +157,27 @@ export default function SecretariatManager({
               .eq('status', 'aktif')
               .order('full_name', { ascending: true })
           : Promise.resolve({ data: [] }),
+        perms.canManageLetters
+          ? supabase
+              .from('letter_number_settings')
+              .select('*')
+              .order('letter_year', { ascending: false })
+          : Promise.resolve({ data: [] }),
       ];
 
-      const [olRes, prRes, memRes] = await Promise.all(tasks);
+      const [olRes, prRes, memRes, offRes] = await Promise.all(tasks);
       setOfficialLetters(olRes.data || []);
       setPerfReports(prRes.data || []);
       setAllMembers(memRes.data || []);
+
+      const offsetsMap = {};
+      for (const row of offRes.data || []) {
+        offsetsMap[String(row.letter_year)] = {
+          ...(row.last_numbers || {}),
+          _notes: row.notes || '',
+        };
+      }
+      setNumberOffsetsByYear(offsetsMap);
     } catch (err) {
       onNotify?.(err.message || 'Gagal memuat data kesekretariatan.', 'error');
     } finally {
@@ -236,7 +262,7 @@ export default function SecretariatManager({
     const code = LETTER_TEMPLATE_META[tpl]?.code || 'SP';
     const today = new Date().toISOString().slice(0, 10);
     const year = new Date().getFullYear();
-    const seq = getNextSequenceForCode(officialLetters, code, year);
+    const seq = getNextSequenceForCode(officialLetters, code, year, numberOffsetsByYear);
     return buildOfficialLetterNumber(code, seq, today);
   };
 
@@ -329,7 +355,9 @@ export default function SecretariatManager({
       const letterObj = buildLetterFromRequest(req, currentNumber);
       const code = LETTER_TEMPLATE_META[letterObj.template_type]?.code || 'SP';
       const year = Number(letterObj.letter_date.slice(0, 4));
-      const seq = getNextSequenceForCode(officialLetters, code, year);
+      const seq =
+        parseSequenceFromLetterNumber(letterObj.letter_number) ||
+        getNextSequenceForCode(officialLetters, code, year, numberOffsetsByYear);
 
       const { error } = await supabase.from('official_letters').insert({
         letter_code: code,
@@ -359,11 +387,66 @@ export default function SecretariatManager({
     }
   };
 
+  // Open Starting Number / Migration Offset Modal
+  const openOffsetModal = (targetYear = new Date().getFullYear()) => {
+    const yr = Number(targetYear) || new Date().getFullYear();
+    const existing = numberOffsetsByYear[String(yr)] || {};
+    setOffsetYear(yr);
+    setOffsetForm({
+      SP: Number(existing.SP || 0),
+      KET: Number(existing.KET || 0),
+      SE: Number(existing.SE || 0),
+      UND: Number(existing.UND || 0),
+      KEP: Number(existing.KEP || 0),
+    });
+    setOffsetNotes(existing._notes || '');
+    setOffsetModalOpen(true);
+  };
+
+  const handleSaveOffsets = async (e) => {
+    e.preventDefault();
+    setSavingOffsets(true);
+    try {
+      const cleanCounters = {
+        SP: Math.max(0, Math.floor(Number(offsetForm.SP || 0))),
+        KET: Math.max(0, Math.floor(Number(offsetForm.KET || 0))),
+        SE: Math.max(0, Math.floor(Number(offsetForm.SE || 0))),
+        UND: Math.max(0, Math.floor(Number(offsetForm.UND || 0))),
+        KEP: Math.max(0, Math.floor(Number(offsetForm.KEP || 0))),
+      };
+      const { error } = await supabase.from('letter_number_settings').upsert(
+        {
+          letter_year: Number(offsetYear),
+          last_numbers: cleanCounters,
+          notes: offsetNotes.trim() || null,
+          updated_by: user?.id || null,
+        },
+        { onConflict: 'letter_year' }
+      );
+      if (error) throw error;
+      onNotify?.(
+        `Pengaturan nomor awal surat tahun ${offsetYear} berhasil disimpan.`,
+        'success'
+      );
+      setOffsetModalOpen(false);
+      await loadSecretariatData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menyimpan pengaturan nomor awal.', 'error');
+    } finally {
+      setSavingOffsets(false);
+    }
+  };
+
   // Open Official Letter Create / Edit Modal
   const openNewOfficialLetter = (tpl = 'surat_pengantar') => {
     const today = new Date().toISOString().slice(0, 10);
     const code = LETTER_TEMPLATE_META[tpl]?.code || 'SP';
-    const seq = getNextSequenceForCode(officialLetters, code, Number(today.slice(0, 4)));
+    const seq = getNextSequenceForCode(
+      officialLetters,
+      code,
+      Number(today.slice(0, 4)),
+      numberOffsetsByYear
+    );
     setEditingLetterId(null);
     setLetterForm({
       ...EMPTY_OFFICIAL_LETTER,
@@ -439,7 +522,9 @@ export default function SecretariatManager({
     try {
       const code = LETTER_TEMPLATE_META[letterForm.template_type]?.code || 'SP';
       const year = Number((letterForm.letter_date || '').slice(0, 4)) || new Date().getFullYear();
-      const seq = getNextSequenceForCode(officialLetters, code, year);
+      const seq =
+        parseSequenceFromLetterNumber(letterForm.letter_number) ||
+        getNextSequenceForCode(officialLetters, code, year, numberOffsetsByYear);
 
       const extraMeta =
         letterForm.template_type === 'surat_kematian'
@@ -470,6 +555,7 @@ export default function SecretariatManager({
 
       const payload = {
         letter_code: code,
+        seq_number: seq,
         letter_year: year,
         letter_number: letterForm.letter_number.trim(),
         letter_date: letterForm.letter_date,
@@ -852,6 +938,15 @@ export default function SecretariatManager({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openOffsetModal(new Date().getFullYear())}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900"
+                  title="Atur nomor surat terakhir dari buku manual saat migrasi pertengahan tahun"
+                >
+                  <Settings2 className="h-3.5 w-3.5 text-emerald-700" />
+                  Atur Nomor Awal
+                </button>
                 <select
                   value={agendaCodeFilter}
                   onChange={(e) => setAgendaCodeFilter(e.target.value)}
@@ -877,6 +972,35 @@ export default function SecretariatManager({
                 </button>
               </div>
             </div>
+
+            {/* Live Next-Number Preview Strip for Current Year */}
+            {(() => {
+              const curYear = new Date().getFullYear();
+              return (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px]">
+                  <span className="font-bold text-slate-500">
+                    Nomor berikutnya ({curYear}):
+                  </span>
+                  {LETTER_CODES_META.map(({ code }) => {
+                    const nextSeq = getNextSequenceForCode(
+                      officialLetters,
+                      code,
+                      curYear,
+                      numberOffsetsByYear
+                    );
+                    const padded = String(nextSeq).padStart(2, '0');
+                    return (
+                      <span
+                        key={code}
+                        className="rounded-md border border-emerald-200/80 bg-white px-2 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-800"
+                      >
+                        {code}-{padded}
+                      </span>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Mobile Cards (< md) */}
             <div className="mt-4 space-y-3 md:hidden">
@@ -1278,7 +1402,12 @@ export default function SecretariatManager({
                       const nextTpl = e.target.value;
                       const code = LETTER_TEMPLATE_META[nextTpl]?.code || 'SP';
                       const year = Number(letterForm.letter_date.slice(0, 4));
-                      const seq = getNextSequenceForCode(officialLetters, code, year);
+                      const seq = getNextSequenceForCode(
+                        officialLetters,
+                        code,
+                        year,
+                        numberOffsetsByYear
+                      );
                       setLetterForm((prev) => ({
                         ...prev,
                         template_type: nextTpl,
@@ -1307,7 +1436,12 @@ export default function SecretariatManager({
                       const nextDate = e.target.value;
                       const code = LETTER_TEMPLATE_META[letterForm.template_type]?.code || 'SP';
                       const year = Number(nextDate.slice(0, 4));
-                      const seq = getNextSequenceForCode(officialLetters, code, year);
+                      const seq = getNextSequenceForCode(
+                        officialLetters,
+                        code,
+                        year,
+                        numberOffsetsByYear
+                      );
                       setLetterForm((prev) => ({
                         ...prev,
                         letter_date: nextDate,
@@ -1748,6 +1882,165 @@ export default function SecretariatManager({
                   className="rounded-xl bg-emerald-700 px-5 py-2 font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
                 >
                   {savingLetter ? 'Menyimpan...' : 'Simpan ke Buku Agenda'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================
+          MODAL: PENGATURAN NOMOR AWAL SURAT (MIGRASI PERTENGAHAN TAHUN)
+          =================================================================== */}
+      {offsetModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-6 py-4 text-white">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+                  <Settings2 className="h-4 w-4 text-emerald-200" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold">
+                    Atur Nomor Awal Surat (Migrasi Manual)
+                  </h3>
+                  <p className="text-[11px] text-emerald-100">
+                    Masukkan nomor terakhir yang sudah terbit manual agar penomoran web langsung
+                    menyambung.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOffsetModalOpen(false)}
+                className="rounded-lg p-1 text-emerald-100 hover:bg-white/10"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveOffsets} className="space-y-4 p-6 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                <label className="font-bold text-slate-700">Tahun Buku Penomoran:</label>
+                <select
+                  value={offsetYear}
+                  onChange={(e) => {
+                    const yr = Number(e.target.value);
+                    const existing = numberOffsetsByYear[String(yr)] || {};
+                    setOffsetYear(yr);
+                    setOffsetForm({
+                      SP: Number(existing.SP || 0),
+                      KET: Number(existing.KET || 0),
+                      SE: Number(existing.SE || 0),
+                      UND: Number(existing.UND || 0),
+                      KEP: Number(existing.KEP || 0),
+                    });
+                    setOffsetNotes(existing._notes || '');
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-extrabold text-emerald-800"
+                >
+                  {[
+                    new Date().getFullYear() - 1,
+                    new Date().getFullYear(),
+                    new Date().getFullYear() + 1,
+                  ].map((yr) => (
+                    <option key={yr} value={yr}>
+                      Tahun {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2.5">
+                {LETTER_CODES_META.map(({ code, label }) => {
+                  const previewOffsets = {
+                    ...numberOffsetsByYear,
+                    [String(offsetYear)]: offsetForm,
+                  };
+                  const nextSeq = getNextSequenceForCode(
+                    officialLetters,
+                    code,
+                    offsetYear,
+                    previewOffsets
+                  );
+                  const previewDate = `${offsetYear}-${String(
+                    new Date().getMonth() + 1
+                  ).padStart(2, '0')}-01`;
+                  const previewNum = buildOfficialLetterNumber(code, nextSeq, previewDate);
+
+                  return (
+                    <div
+                      key={code}
+                      className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-900">
+                            {code}
+                          </span>
+                          <span className="truncate font-bold text-slate-800">{label}</span>
+                        </div>
+                        <p className="mt-1 font-mono text-[10.5px] text-teal-700">
+                          Berikutnya di web: <strong>{previewNum}</strong>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          Terakhir manual:
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={9999}
+                          value={offsetForm[code]}
+                          onChange={(e) =>
+                            setOffsetForm({
+                              ...offsetForm,
+                              [code]: Math.max(0, Number(e.target.value || 0)),
+                            })
+                          }
+                          className="h-9 w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-center font-mono text-sm font-bold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="mb-1 block font-bold text-slate-700">
+                  Catatan Migrasi (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={offsetNotes}
+                  onChange={(e) => setOffsetNotes(e.target.value)}
+                  placeholder="Contoh: Migrasi dari buku agenda manual per Desember 2026"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <p className="rounded-xl bg-emerald-50/70 px-3 py-2 text-[11px] leading-relaxed text-emerald-900 ring-1 ring-emerald-200/70">
+                <strong>Catatan Otomatis:</strong> Sistem selalu mengambil angka terbesar antara
+                <em> Nomor Terakhir Manual</em> dan <em>Buku Agenda Web</em> lalu menambahkan +1.
+                Saat memasuki tahun baru (nilai 0), seluruh kode otomatis reset kembali ke{' '}
+                <strong>01</strong>.
+              </p>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setOffsetModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingOffsets}
+                  className="rounded-xl bg-emerald-700 px-5 py-2 font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {savingOffsets ? 'Menyimpan...' : `Simpan Pengaturan ${offsetYear}`}
                 </button>
               </div>
             </form>

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { useModalBehavior } from '../utils/useModalBehavior';
 
@@ -19,11 +20,11 @@ export default function ConfirmDialog({
 
   const isDanger = variant === 'danger';
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+      className="modal-backdrop-enter fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
       onClick={() => {
         if (!loading) onCancel?.();
       }}
@@ -103,6 +104,7 @@ export default function ConfirmDialog({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

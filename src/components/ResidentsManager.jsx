@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Home,
   Users,
@@ -2329,23 +2330,36 @@ export default function ResidentsManager({
       {/* ===================================================================
           MODAL: TAMBAH / EDIT UNIT RUMAH & PEMILIK-PENGONTRAK
           =================================================================== */}
-      {houseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">
-                {editingHouseId ? 'Edit Unit Rumah / KK' : 'Tambah Unit Rumah / KK Baru'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setHouseModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      {houseModalOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setHouseModalOpen(false)}
+            className="modal-backdrop-enter fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="modal-panel-enter flex max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
+                <h3 className="text-lg font-extrabold text-slate-900">
+                  {editingHouseId ? 'Edit Unit Rumah / KK' : 'Tambah Unit Rumah / KK Baru'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setHouseModalOpen(false)}
+                  aria-label="Tutup"
+                  className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
 
-            <form onSubmit={handleSaveHousehold} className="mt-4 space-y-3 text-xs">
+              <form
+                onSubmit={handleSaveHousehold}
+                className="flex-1 space-y-3 overflow-y-auto px-6 py-5 text-xs"
+              >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-bold text-slate-700">Nama Jalan *</label>
@@ -2532,11 +2546,11 @@ export default function ResidentsManager({
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                 <button
                   type="button"
                   onClick={() => setHouseModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 hover:bg-slate-50"
                 >
                   Batal
                 </button>
@@ -2547,36 +2561,50 @@ export default function ResidentsManager({
                   Simpan Unit Rumah
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* ===================================================================
           MODAL: TAMBAH / EDIT ANGGOTA KARTU KELUARGA (FULL DUKCAPIL FIELDS)
           =================================================================== */}
-      {memberModalHouse && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-extrabold text-slate-900">
-                  {editingMemberId ? 'Edit Data Anggota KK' : 'Tambah Anggota Kartu Keluarga'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Unit Rumah: <strong>{memberModalHouse.house_code}</strong>
-                </p>
+      {memberModalHouse &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setMemberModalHouse(null)}
+            className="modal-backdrop-enter fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="modal-panel-enter flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-4 text-white">
+                <div>
+                  <h3 className="text-base font-extrabold sm:text-lg">
+                    {editingMemberId ? 'Edit Data Anggota KK' : 'Tambah Anggota Kartu Keluarga'}
+                  </h3>
+                  <p className="text-xs text-emerald-100">
+                    Unit Rumah: <strong className="text-white">{memberModalHouse.house_code}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMemberModalHouse(null)}
+                  aria-label="Tutup"
+                  className="rounded-xl p-1.5 text-emerald-100 transition hover:bg-white/15 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setMemberModalHouse(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
 
-            <form onSubmit={handleSaveMember} className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
+              <form
+                onSubmit={handleSaveMember}
+                className="grid flex-1 gap-3 overflow-y-auto px-6 py-5 text-xs sm:grid-cols-2"
+              >
               <div>
                 <label className="mb-1 block font-bold text-slate-700">Nama Lengkap *</label>
                 <input
@@ -2784,11 +2812,11 @@ export default function ResidentsManager({
                 Memiliki KTP / KK alamat RT 003 (Warga Tetap)
               </label>
 
-              <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 sm:col-span-2">
                 <button
                   type="button"
                   onClick={() => setMemberModalHouse(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600"
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 hover:bg-slate-50"
                 >
                   Batal
                 </button>
@@ -2799,59 +2827,70 @@ export default function ResidentsManager({
                   Simpan Data KK
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* ===================================================================
           MODAL: RESET KATA SANDI WARGA OLEH PENGURUS
           =================================================================== */}
-      {resetTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <h3 className="text-lg font-extrabold text-slate-900">
-              Reset Kata Sandi Akun
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Akun: <strong>{resetTarget.full_name}</strong> (
-              {resetTarget.nik ? `NIK ${maskNik(resetTarget.nik)}` : resetTarget.email})
-            </p>
-            <form onSubmit={handleResetPassword} className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Kata Sandi Baru (minimal 6 karakter) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={6}
-                  value={newResetPassword}
-                  onChange={(e) => setNewResetPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi baru untuk warga..."
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResetTarget(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={resetting}
-                  className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
-                >
-                  {resetting ? 'Mereset...' : 'Simpan Sandi Baru'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {resetTarget &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setResetTarget(null)}
+            className="modal-backdrop-enter fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="modal-panel-enter w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+            >
+              <h3 className="text-lg font-extrabold text-slate-900">
+                Reset Kata Sandi Akun
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Akun: <strong>{resetTarget.full_name}</strong> (
+                {resetTarget.nik ? `NIK ${maskNik(resetTarget.nik)}` : resetTarget.email})
+              </p>
+              <form onSubmit={handleResetPassword} className="mt-4 space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Kata Sandi Baru (minimal 6 karakter) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={newResetPassword}
+                    onChange={(e) => setNewResetPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi baru untuk warga..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetTarget(null)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetting}
+                    className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+                  >
+                    {resetting ? 'Mereset...' : 'Simpan Sandi Baru'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       <ConfirmDialog
         open={Boolean(confirmModal)}

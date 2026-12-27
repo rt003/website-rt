@@ -55,6 +55,111 @@ export const LETTER_TEMPLATE_META = {
   },
 };
 
+export const MARITAL_CERT_VARIANTS = [
+  {
+    value: 'belum_menikah',
+    label: 'Belum Pernah Menikah (Lajang)',
+    needsSpouse: false,
+  },
+  {
+    value: 'janda_meninggal',
+    label: 'Belum Pernah Menikah Lagi (Janda — Suami Meninggal)',
+    needsSpouse: true,
+    spouseLabel: 'Nama Almarhum Suami (beserta bin ...)',
+    dateLabel: 'Tanggal Meninggal Suami',
+  },
+  {
+    value: 'duda_meninggal',
+    label: 'Belum Pernah Menikah Lagi (Duda — Istri Meninggal)',
+    needsSpouse: true,
+    spouseLabel: 'Nama Almarhumah Istri (beserta binti ...)',
+    dateLabel: 'Tanggal Meninggal Istri',
+  },
+  {
+    value: 'janda_cerai',
+    label: 'Belum Pernah Menikah Lagi (Janda — Cerai Hidup)',
+    needsSpouse: true,
+    spouseLabel: 'Nama Mantan Suami',
+    dateLabel: 'Tanggal Perceraian',
+  },
+  {
+    value: 'duda_cerai',
+    label: 'Belum Pernah Menikah Lagi (Duda — Cerai Hidup)',
+    needsSpouse: true,
+    spouseLabel: 'Nama Mantan Istri',
+    dateLabel: 'Tanggal Perceraian',
+  },
+];
+
+export function isBelumMenikahRequestType(letterTypeStr) {
+  const s = String(letterTypeStr || '').toLowerCase();
+  return s.includes('belum menikah') || s.includes('janda') || s.includes('duda');
+}
+
+export function buildMaritalStatementParts(meta = {}) {
+  const variant = meta.marital_cert_variant || 'belum_menikah';
+  const spouseName = String(meta.spouse_name || '').trim();
+  const spouseDate = meta.spouse_event_date ? formatDate(meta.spouse_event_date) : '';
+  const prefix =
+    'Adalah benar nama tersebut di atas merupakan warga yang bertempat tinggal di wilayah RT 003 RW 06 Kelurahan Cipondoh. Berdasarkan sepengetahuan kami dan data yang ada, dinyatakan dengan sebenar-benarnya bahwa sampai dengan saat ini yang bersangkutan ';
+
+  if (variant === 'janda_meninggal') {
+    return {
+      prefix,
+      boldStatus: 'Belum Pernah Menikah Lagi',
+      afterStatus: ' (janda) sejak meninggalnya suami dari yang bersangkutan yang bernama ',
+      boldSpouse: spouseName,
+      afterSpouse: ' pada tanggal ',
+      boldDate: spouseDate,
+      suffix: '.',
+      needsSpouse: true,
+    };
+  }
+  if (variant === 'duda_meninggal') {
+    return {
+      prefix,
+      boldStatus: 'Belum Pernah Menikah Lagi',
+      afterStatus: ' (duda) sejak meninggalnya istri dari yang bersangkutan yang bernama ',
+      boldSpouse: spouseName,
+      afterSpouse: ' pada tanggal ',
+      boldDate: spouseDate,
+      suffix: '.',
+      needsSpouse: true,
+    };
+  }
+  if (variant === 'janda_cerai' || variant === 'duda_cerai') {
+    const labelStatus = variant === 'janda_cerai' ? 'janda' : 'duda';
+    return {
+      prefix,
+      boldStatus: 'Belum Pernah Menikah Lagi',
+      afterStatus: ` (${labelStatus}) sejak bercerai dengan `,
+      boldSpouse: spouseName,
+      afterSpouse: ' pada tanggal ',
+      boldDate: spouseDate,
+      suffix: '.',
+      needsSpouse: true,
+    };
+  }
+
+  return {
+    prefix,
+    boldStatus: 'Belum Pernah Menikah',
+    afterStatus: '',
+    boldSpouse: '',
+    afterSpouse: '',
+    boldDate: '',
+    suffix: '.',
+    needsSpouse: false,
+  };
+}
+
+export function formatSlashBirthInfo(birthInfo) {
+  const s = String(birthInfo || '').trim();
+  if (!s || s === '-') return '-';
+  if (s.includes('/')) return s;
+  return s.replace(/,\s*/, ' / ');
+}
+
 export function inferTemplateFromRequestType(letterTypeStr) {
   const s = String(letterTypeStr || '').toLowerCase();
   if (s.includes('kematian')) return 'surat_kematian';
@@ -208,40 +313,83 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
   let bodyHtml = '';
 
   if (tpl === 'surat_pengantar' || tpl === 'surat_keterangan') {
-    const title =
-      tpl === 'surat_keterangan'
-        ? (letter.subject || 'SURAT KETERANGAN').toUpperCase()
-        : 'SURAT PENGANTAR';
-    const fullAddress = formatRt003FullAddress(letter.recipient_address, false);
+    const isMaritalCert =
+      tpl === 'surat_keterangan' &&
+      (meta.cert_subtype === 'belum_menikah' ||
+        Boolean(meta.marital_cert_variant) ||
+        isBelumMenikahRequestType(letter.subject));
 
-    bodyHtml = `
-      <div class="doc-head">
-        <h2>${escapeHtml(title)}</h2>
-        <p class="nomor">Nomor : ${escapeHtml(letter.letter_number || '-')}</p>
-      </div>
-      <p class="para">Yang bertanda tangan di bawah ini, Ketua RT. 003 RW. 06 Kelurahan Cipondoh, Kecamatan Cipondoh, Kota Tangerang, dengan ini menerangkan bahwa:</p>
-      <table class="bio bio-sp">
-        <tr><td class="lbl">Nama</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_name || '-')}</td></tr>
-        <tr><td class="lbl">Jenis Kelamin</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_gender || '-')}</td></tr>
-        <tr><td class="lbl">Tempat/Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_birth_info || '-')}</td></tr>
-        <tr><td class="lbl">Bangsa / Agama</td><td class="sep">:</td><td>Indonesia / ${escapeHtml(letter.recipient_religion || 'Islam')}</td></tr>
-        <tr><td class="lbl">Pekerjaan</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_occupation || '-')}</td></tr>
-        <tr><td class="lbl">Alamat</td><td class="sep">:</td><td>${escapeHtml(fullAddress)}</td></tr>
-        <tr><td class="lbl">No. KTP / Kartu Keluarga</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_nik || '-')}</td></tr>
-      </table>
-      <p class="para">${
-        tpl === 'surat_pengantar'
-          ? 'Adalah benar warga yang bertempat tinggal di wilayah kami. Surat Pengantar ini diberikan kepada yang bersangkutan untuk keperluan:'
-          : 'Adalah benar warga yang bertempat tinggal di wilayah kami. Adapun keterangan yang diberikan adalah sebagai berikut:'
-      }</p>
-      <p class="purpose-text">${escapeHtml(letter.content || letter.subject || '-').replace(/\n/g, '<br/>')}</p>
-      <p class="para">${
-        tpl === 'surat_pengantar'
-          ? 'Demikian surat pengantar ini kami buat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.'
-          : 'Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya, dan agar pihak yang berwenang dapat memberikan bantuan administratif lebih lanjut.'
-      }</p>
-      ${getRtRwSignatureHtml(dateFormatted, ketua)}
-    `;
+    const fullAddress = formatRt003FullAddress(letter.recipient_address, false);
+    const slashBirthInfo = formatSlashBirthInfo(letter.recipient_birth_info);
+
+    if (isMaritalCert) {
+      const stmt = buildMaritalStatementParts(meta);
+      const stmtHtml = stmt.needsSpouse
+        ? `${escapeHtml(stmt.prefix)}<strong>${escapeHtml(stmt.boldStatus)}</strong>${escapeHtml(
+            stmt.afterStatus
+          )}<strong>${escapeHtml(stmt.boldSpouse || '-')}</strong>${escapeHtml(
+            stmt.afterSpouse
+          )}<strong>${escapeHtml(stmt.boldDate || '-')}</strong>${escapeHtml(stmt.suffix)}`
+        : `${escapeHtml(stmt.prefix)}<strong>${escapeHtml(stmt.boldStatus)}</strong>${escapeHtml(
+            stmt.suffix
+          )}`;
+
+      bodyHtml = `
+        <div class="doc-head">
+          <h2>SURAT KETERANGAN</h2>
+          <p class="nomor">Nomor : ${escapeHtml(letter.letter_number || '-')}</p>
+        </div>
+        <p class="para">Yang bertanda tangan di bawah ini, Ketua RT. 003 RW. 06 Kelurahan Cipondoh, Kecamatan Cipondoh, Kota Tangerang, dengan ini menerangkan bahwa:</p>
+        <table class="bio bio-death">
+          <tr><td class="lbl">Nama</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_name || '-')}</td></tr>
+          <tr><td class="lbl">Jenis Kelamin</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_gender || '-')}</td></tr>
+          <tr><td class="lbl">Tempat/Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(slashBirthInfo)}</td></tr>
+          <tr><td class="lbl">Bangsa / Agama</td><td class="sep">:</td><td>Indonesia / ${escapeHtml(letter.recipient_religion || 'Islam')}</td></tr>
+          <tr><td class="lbl">Pekerjaan</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_occupation || '-')}</td></tr>
+          <tr><td class="lbl">No. KTP / Kartu Keluarga</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_nik || '-')}</td></tr>
+          <tr><td class="lbl">Alamat</td><td class="sep">:</td><td>${escapeHtml(fullAddress)}</td></tr>
+        </table>
+        <p class="para">${stmtHtml}</p>
+        <p class="para">Surat Keterangan ini diberikan kepada yang bersangkutan untuk keperluan :</p>
+        <p class="purpose-text">${escapeHtml(letter.content || '-').replace(/\n/g, '<br/>')}</p>
+        <p class="para">Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya, dan agar pihak yang berwenang dapat memberikan bantuan administratif lebih lanjut.</p>
+        ${getRtRwSignatureHtml(dateFormatted, ketua)}
+      `;
+    } else {
+      const title =
+        tpl === 'surat_keterangan'
+          ? (letter.subject || 'SURAT KETERANGAN').toUpperCase()
+          : 'SURAT PENGANTAR';
+
+      bodyHtml = `
+        <div class="doc-head">
+          <h2>${escapeHtml(title)}</h2>
+          <p class="nomor">Nomor : ${escapeHtml(letter.letter_number || '-')}</p>
+        </div>
+        <p class="para">Yang bertanda tangan di bawah ini, Ketua RT. 003 RW. 06 Kelurahan Cipondoh, Kecamatan Cipondoh, Kota Tangerang, dengan ini menerangkan bahwa:</p>
+        <table class="bio bio-sp">
+          <tr><td class="lbl">Nama</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_name || '-')}</td></tr>
+          <tr><td class="lbl">Jenis Kelamin</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_gender || '-')}</td></tr>
+          <tr><td class="lbl">Tempat/Tgl. Lahir</td><td class="sep">:</td><td>${escapeHtml(slashBirthInfo)}</td></tr>
+          <tr><td class="lbl">Bangsa / Agama</td><td class="sep">:</td><td>Indonesia / ${escapeHtml(letter.recipient_religion || 'Islam')}</td></tr>
+          <tr><td class="lbl">Pekerjaan</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_occupation || '-')}</td></tr>
+          <tr><td class="lbl">Alamat</td><td class="sep">:</td><td>${escapeHtml(fullAddress)}</td></tr>
+          <tr><td class="lbl">No. KTP / Kartu Keluarga</td><td class="sep">:</td><td>${escapeHtml(letter.recipient_nik || '-')}</td></tr>
+        </table>
+        <p class="para">${
+          tpl === 'surat_pengantar'
+            ? 'Adalah benar warga yang bertempat tinggal di wilayah kami. Surat Pengantar ini diberikan kepada yang bersangkutan untuk keperluan:'
+            : 'Adalah benar warga yang bertempat tinggal di wilayah kami. Adapun keterangan yang diberikan adalah sebagai berikut:'
+        }</p>
+        <p class="purpose-text">${escapeHtml(letter.content || letter.subject || '-').replace(/\n/g, '<br/>')}</p>
+        <p class="para">${
+          tpl === 'surat_pengantar'
+            ? 'Demikian surat pengantar ini kami buat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya.'
+            : 'Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan sebagaimana mestinya, dan agar pihak yang berwenang dapat memberikan bantuan administratif lebih lanjut.'
+        }</p>
+        ${getRtRwSignatureHtml(dateFormatted, ketua)}
+      `;
+    }
   } else if (tpl === 'surat_kematian') {
     const deathAddress = formatRt003FullAddress(letter.recipient_address, true);
     const suket = formatSuketRsLines(meta.death_suket_number, meta.death_suket_date);

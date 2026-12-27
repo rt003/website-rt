@@ -1,10 +1,12 @@
 import { Eye, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { formatDate } from '../utils/format';
 import {
+  buildMaritalStatementParts,
   formatDeathTimeDisplay,
   formatRt003FullAddress,
   formatSuketRsLines,
   inferTemplateFromRequestType,
+  isBelumMenikahRequestType,
 } from '../utils/secretariat';
 
 function formatDayDateIndonesian(dateStr) {
@@ -30,6 +32,7 @@ function Placeholder({ text }) {
 export default function LetterLivePreview({ letterForm, rtProfile, officials }) {
   const tpl = inferTemplateFromRequestType(letterForm.letter_type);
   const isDeathLetter = tpl === 'surat_kematian';
+  const isMaritalCert = isBelumMenikahRequestType(letterForm.letter_type);
 
   const ketuaName =
     officials?.find((o) => o.position?.toLowerCase().includes('ketua'))?.full_name ||
@@ -37,9 +40,10 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
 
   const todayFormatted = formatDate(new Date().toISOString().slice(0, 10));
 
+  const birthSep = isDeathLetter ? ', ' : ' / ';
   const birthInfo =
     letterForm.birth_place?.trim() || letterForm.birth_date
-      ? `${letterForm.birth_place?.trim() || '...'}, ${
+      ? `${letterForm.birth_place?.trim() || '...'}${birthSep}${
           letterForm.birth_date ? formatDate(letterForm.birth_date) : '...'
         }`
       : null;
@@ -53,8 +57,18 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
     letterForm.death_suket_date
   );
 
+  const maritalStmt = isMaritalCert
+    ? buildMaritalStatementParts({
+        marital_cert_variant: letterForm.marital_cert_variant,
+        spouse_name: letterForm.spouse_name,
+        spouse_event_date: letterForm.spouse_event_date,
+      })
+    : null;
+
   const docTitle = isDeathLetter
     ? 'SURAT KETERANGAN KEMATIAN'
+    : isMaritalCert
+    ? 'SURAT KETERANGAN'
     : tpl === 'surat_keterangan'
     ? (letterForm.letter_type || 'SURAT KETERANGAN').toUpperCase()
     : 'SURAT PENGANTAR';
@@ -70,6 +84,18 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
         Boolean(letterForm.death_date),
         Boolean(letterForm.death_time?.trim()),
         Boolean(letterForm.death_place?.trim()),
+      ]
+    : isMaritalCert
+    ? [
+        Boolean(letterForm.applicant_name?.trim()),
+        Boolean(letterForm.nik?.trim().length === 16),
+        Boolean(letterForm.birth_place?.trim() && letterForm.birth_date),
+        Boolean(letterForm.occupation?.trim()),
+        Boolean(letterForm.house_address?.trim()),
+        Boolean(letterForm.purpose?.trim()),
+        ...(maritalStmt?.needsSpouse
+          ? [Boolean(letterForm.spouse_name?.trim()), Boolean(letterForm.spouse_event_date)]
+          : []),
       ]
     : [
         Boolean(letterForm.applicant_name?.trim()),
@@ -94,14 +120,16 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
       {/* Main Live Preview Card (hidden on browser print) */}
       <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-slate-100/90 shadow-sm print:hidden">
         {/* Top Preview Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-4 py-2.5 text-white">
-          <div className="flex items-center gap-2">
-            <Eye className="h-4 w-4 text-emerald-300" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-5 py-3 text-white">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+              <Eye className="h-4 w-4 text-emerald-200" />
+            </div>
             <div>
-              <p className="text-xs font-extrabold tracking-wide">
+              <p className="text-sm font-extrabold tracking-wide">
                 Live Preview Naskah Surat Resmi RT 003
               </p>
-              <p className="text-[10px] text-emerald-100/90">
+              <p className="text-[10.5px] text-emerald-100/90">
                 100% sesuai template resmi RT 003 / RW 06 • Otomatis mengikuti isian Anda
               </p>
             </div>
@@ -202,7 +230,107 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
                 Kecamatan Cipondoh, Kota Tangerang, dengan ini menerangkan bahwa:
               </p>
 
-              {!isDeathLetter ? (
+              {/* VARIANT A: SURAT KETERANGAN BELUM MENIKAH / JANDA / DUDA (PERSIS TEMPLATE KET-04) */}
+              {isMaritalCert && maritalStmt ? (
+                <>
+                  <table className="my-2.5 ml-7 w-[calc(100%-1.75rem)] border-collapse sm:ml-9 sm:w-[calc(100%-2.25rem)]">
+                    <tbody>
+                      <tr>
+                        <td className="w-36 py-[1.5px] align-top sm:w-44">Nama</td>
+                        <td className="w-3.5 py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px]">
+                          {letterForm.applicant_name?.trim() || (
+                            <Placeholder text="Isi Nama Lengkap" />
+                          )}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-[1.5px] align-top">Jenis Kelamin</td>
+                        <td className="py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px]">{letterForm.gender || 'Perempuan'}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-[1.5px] align-top">Tempat/Tgl. Lahir</td>
+                        <td className="py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px]">
+                          {birthInfo || <Placeholder text="Isi Tempat & Tanggal Lahir" />}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-[1.5px] align-top">Bangsa / Agama</td>
+                        <td className="py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px]">
+                          Indonesia / {letterForm.religion || 'Islam'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-[1.5px] align-top">Pekerjaan</td>
+                        <td className="py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px]">
+                          {letterForm.occupation?.trim() || <Placeholder text="Isi Pekerjaan" />}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-[1.5px] align-top">No. KTP / Kartu Keluarga</td>
+                        <td className="py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px]">
+                          {letterForm.nik?.trim() || <Placeholder text="Isi 16 Digit NIK" />}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-[1.5px] align-top">Alamat</td>
+                        <td className="py-[1.5px] text-center align-top">:</td>
+                        <td className="py-[1.5px] text-justify">
+                          {fullAddress || <Placeholder text="Isi Alamat Unit Rumah" />}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <p className="mt-3 text-justify">
+                    {maritalStmt.prefix}
+                    <strong>{maritalStmt.boldStatus}</strong>
+                    {maritalStmt.needsSpouse ? (
+                      <>
+                        {maritalStmt.afterStatus}
+                        {maritalStmt.boldSpouse ? (
+                          <strong>{maritalStmt.boldSpouse}</strong>
+                        ) : (
+                          <Placeholder text="Isi Nama Suami / Istri" />
+                        )}
+                        {maritalStmt.afterSpouse}
+                        {maritalStmt.boldDate ? (
+                          <strong>{maritalStmt.boldDate}</strong>
+                        ) : (
+                          <Placeholder text="Pilih Tanggal" />
+                        )}
+                        {maritalStmt.suffix}
+                      </>
+                    ) : (
+                      maritalStmt.suffix
+                    )}
+                  </p>
+
+                  <p className="mt-3 text-justify">
+                    Surat Keterangan ini diberikan kepada yang bersangkutan untuk keperluan :
+                  </p>
+
+                  <p className="my-3 text-center font-bold">
+                    {letterForm.purpose?.trim() ? (
+                      <span className="whitespace-pre-line">{letterForm.purpose.trim()}</span>
+                    ) : (
+                      <Placeholder text="Contoh: Pengurusan IFG Pensiunan / Administrasi Nikah..." />
+                    )}
+                  </p>
+
+                  <p className="text-justify">
+                    Demikian surat keterangan ini dibuat dengan sebenarnya untuk dapat dipergunakan
+                    sebagaimana mestinya, dan agar pihak yang berwenang dapat memberikan bantuan
+                    administratif lebih lanjut.
+                  </p>
+                </>
+              ) : !isDeathLetter ? (
+                /* VARIANT B: SURAT PENGANTAR & SURAT KETERANGAN UMUM / DOMISILI */
                 <>
                   <table className="my-2 ml-2 w-[calc(100%-0.5rem)] border-collapse">
                     <tbody>
@@ -268,7 +396,7 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
                     {letterForm.purpose?.trim() ? (
                       <span className="whitespace-pre-line">{letterForm.purpose.trim()}</span>
                     ) : (
-                      <Placeholder text="Tuliskan keperluan surat pada kolom No. 4..." />
+                      <Placeholder text="Tuliskan keperluan surat pada kolom No. 3..." />
                     )}
                   </p>
 
@@ -279,6 +407,7 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
                   </p>
                 </>
               ) : (
+                /* VARIANT C: SURAT KETERANGAN KEMATIAN (PERSIS TEMPLATE KET-05) */
                 <>
                   {/* I. IDENTITAS JENAZAH */}
                   <div className="mb-1.5 mt-3 ml-3 flex items-baseline font-bold">

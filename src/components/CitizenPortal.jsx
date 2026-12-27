@@ -58,8 +58,10 @@ import {
 } from '../utils/residents';
 import { getPermissions } from '../utils/roles';
 import {
+  MARITAL_CERT_VARIANTS,
   deleteLetterAttachments,
   getLetterAttachmentGuide,
+  isBelumMenikahRequestType,
   openLetterAttachment,
   uploadLetterAttachment,
 } from '../utils/secretariat';
@@ -143,6 +145,9 @@ export default function CitizenPortal({
     death_suket_number: '',
     death_suket_date: '',
     death_cause: 'Sakit',
+    marital_cert_variant: 'belum_menikah',
+    spouse_name: '',
+    spouse_event_date: '',
   });
   const [submittingLetter, setSubmittingLetter] = useState(false);
   const [showMobilePreview, setShowMobilePreview] = useState(false);
@@ -583,18 +588,31 @@ export default function CitizenPortal({
     }
     const m = members.find((x) => x.id === memberId);
     if (!m) return;
+    const ms = String(m.marital_status || '').toLowerCase();
+    const isFemale = m.gender === 'P';
+    const inferredMaritalVariant = ms.includes('cerai mati')
+      ? isFemale
+        ? 'janda_meninggal'
+        : 'duda_meninggal'
+      : ms.includes('cerai hidup')
+      ? isFemale
+        ? 'janda_cerai'
+        : 'duda_cerai'
+      : 'belum_menikah';
+
     setLetterForm((prev) => ({
       ...prev,
       member_id: m.id,
       applicant_name: m.full_name || '',
       nik: m.nik || '',
-      gender: m.gender === 'P' ? 'Perempuan' : 'Laki-Laki',
+      gender: isFemale ? 'Perempuan' : 'Laki-Laki',
       birth_place: m.birth_place || '',
       birth_date: m.birth_date || '',
       religion: m.religion || 'Islam',
       occupation: m.occupation || '',
       house_address: household?.house_code || prev.house_address || '',
       phone: household?.phone || profile?.phone || prev.phone || '',
+      marital_cert_variant: inferredMaritalVariant,
     }));
   };
 
@@ -641,6 +659,10 @@ export default function CitizenPortal({
     const uploadedAttachments = [];
     try {
       const isDeathLetter = letterForm.letter_type.toLowerCase().includes('kematian');
+      const isMaritalCert = isBelumMenikahRequestType(letterForm.letter_type);
+      const selectedMaritalMeta = MARITAL_CERT_VARIANTS.find(
+        (v) => v.value === letterForm.marital_cert_variant
+      );
       const hasHouseholdKkScan = Boolean(household?.kk_document_path);
 
       if (!letterForm.applicant_name.trim()) {
@@ -657,6 +679,18 @@ export default function CitizenPortal({
       }
       if (isDeathLetter && !letterForm.death_date) {
         throw new Error('Tanggal meninggal wajib diisi untuk Surat Keterangan Kematian.');
+      }
+      if (isMaritalCert && selectedMaritalMeta?.needsSpouse) {
+        if (!letterForm.spouse_name.trim()) {
+          throw new Error(
+            `${selectedMaritalMeta.spouseLabel || 'Nama pasangan'} wajib diisi.`
+          );
+        }
+        if (!letterForm.spouse_event_date) {
+          throw new Error(
+            `${selectedMaritalMeta.dateLabel || 'Tanggal kejadian'} wajib diisi.`
+          );
+        }
       }
       // Opsi 1: Mandatory attachment only if household does not have saved KK scan yet
       if (!hasHouseholdKkScan && pendingLetterFiles.length === 0) {
@@ -698,6 +732,14 @@ export default function CitizenPortal({
               death_cause: letterForm.death_cause.trim() || 'Sakit',
             }
           : {}),
+        ...(isMaritalCert
+          ? {
+              cert_subtype: 'belum_menikah',
+              marital_cert_variant: letterForm.marital_cert_variant || 'belum_menikah',
+              spouse_name: letterForm.spouse_name.trim() || '',
+              spouse_event_date: letterForm.spouse_event_date || '',
+            }
+          : {}),
       };
 
       const finalPurpose =
@@ -727,6 +769,8 @@ export default function CitizenPortal({
         death_suket_number: '',
         death_suket_date: '',
         death_cause: 'Sakit',
+        spouse_name: '',
+        spouse_event_date: '',
       }));
       setPendingLetterFiles([]);
       onNotify?.(
@@ -1768,6 +1812,10 @@ export default function CitizenPortal({
       {/* TAB 3: PENGAJUAN SURAT MANDIRI + LIVE PREVIEW */}
       {!loading && subTab === 'surat' && (() => {
         const isDeathLetter = letterForm.letter_type.toLowerCase().includes('kematian');
+        const isMaritalCert = isBelumMenikahRequestType(letterForm.letter_type);
+        const maritalVariantMeta =
+          MARITAL_CERT_VARIANTS.find((v) => v.value === letterForm.marital_cert_variant) ||
+          MARITAL_CERT_VARIANTS[0];
         const activeKkMembers = members.filter((m) => m.status === 'aktif');
         const guide = getLetterAttachmentGuide(letterForm.letter_type);
         const hasHouseholdKkScan = Boolean(household?.kk_document_path);
@@ -1775,12 +1823,19 @@ export default function CitizenPortal({
         const inputCls =
           'h-10 w-full rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 text-sm text-slate-800 transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-3 focus:ring-emerald-500/15';
 
-        const quickPurposes = [
-          'Pengurusan Perpanjangan / Pembuatan KTP-el di Kelurahan Cipondoh',
-          'Pengurusan Pembuatan SKCK di Kepolisian',
-          'Pengurusan Pembaruan Data Kartu Keluarga (KK)',
-          'Mengurus Surat Keterangan Waris / Administrasi Bank',
-        ];
+        const quickPurposes = isMaritalCert
+          ? [
+              'Pengurusan IFG Pensiunan',
+              'Pengurusan Administrasi Pernikahan (KUA / Catatan Sipil)',
+              'Persyaratan Melamar Pekerjaan / Beasiswa',
+              'Pengurusan Administrasi Pensiun / Perbankan',
+            ]
+          : [
+              'Pengurusan Perpanjangan / Pembuatan KTP-el di Kelurahan Cipondoh',
+              'Pengurusan Pembuatan SKCK di Kepolisian',
+              'Pengurusan Pembaruan Data Kartu Keluarga (KK)',
+              'Mengurus Surat Keterangan Waris / Administrasi Bank',
+            ];
 
         return (
           <div className="space-y-6">
@@ -2088,6 +2143,85 @@ export default function CitizenPortal({
                         />
                       </div>
                     </div>
+
+                    {/* Sub-panel Khusus Surat Keterangan Belum Menikah / Janda / Duda */}
+                    {isMaritalCert && (
+                      <div className="mt-4 space-y-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                            Keterangan Status Pernikahan
+                          </p>
+                          <span className="text-[10px] font-semibold text-emerald-700">
+                            Otomatis masuk paragraf surat
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="sm:col-span-2">
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Status yang Diterangkan <span className="text-rose-500">*</span>
+                            </label>
+                            <select
+                              value={letterForm.marital_cert_variant}
+                              onChange={(e) =>
+                                setLetterForm({
+                                  ...letterForm,
+                                  marital_cert_variant: e.target.value,
+                                })
+                              }
+                              className={`${inputCls} bg-white font-semibold`}
+                            >
+                              {MARITAL_CERT_VARIANTS.map((v) => (
+                                <option key={v.value} value={v.value}>
+                                  {v.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {maritalVariantMeta.needsSpouse && (
+                            <>
+                              <div>
+                                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                  {maritalVariantMeta.spouseLabel}{' '}
+                                  <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={letterForm.spouse_name}
+                                  onChange={(e) =>
+                                    setLetterForm({
+                                      ...letterForm,
+                                      spouse_name: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Contoh: Agus Dumadi bin Soepardi..."
+                                  className={`${inputCls} bg-white`}
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                  {maritalVariantMeta.dateLabel}{' '}
+                                  <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                  type="date"
+                                  required
+                                  value={letterForm.spouse_event_date}
+                                  onChange={(e) =>
+                                    setLetterForm({
+                                      ...letterForm,
+                                      spouse_event_date: e.target.value,
+                                    })
+                                  }
+                                  className={`${inputCls} bg-white`}
+                                />
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Sub-panel Khusus Surat Keterangan Kematian */}
                     {isDeathLetter && (

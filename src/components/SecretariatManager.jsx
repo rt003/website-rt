@@ -35,11 +35,13 @@ import {
 import { maskNik, openKkDocument } from '../utils/residents';
 import {
   LETTER_TEMPLATE_META,
+  MARITAL_CERT_VARIANTS,
   buildOfficialLetterNumber,
   exportAgendaLettersCsv,
   exportPerformanceReportCsv,
   getNextSequenceForCode,
   inferTemplateFromRequestType,
+  isBelumMenikahRequestType,
   openLetterAttachment,
   printOfficialLetterPdf,
   printPerformanceReportPdf,
@@ -64,6 +66,10 @@ const EMPTY_OFFICIAL_LETTER = {
   death_suket_number: '',
   death_suket_date: '',
   death_cause: 'Sakit',
+  cert_subtype: 'umum',
+  marital_cert_variant: 'belum_menikah',
+  spouse_name: '',
+  spouse_event_date: '',
   event_date: '',
   event_time: 'Pukul 09.00 s.d. selesai WIB',
   event_place: '',
@@ -255,6 +261,12 @@ export default function SecretariatManager({
           }`
         : '-';
 
+    const isMaritalReq =
+      tpl === 'surat_keterangan' &&
+      (d.cert_subtype === 'belum_menikah' ||
+        Boolean(d.marital_cert_variant) ||
+        isBelumMenikahRequestType(req.letter_type));
+
     const extraMeta =
       tpl === 'surat_kematian'
         ? {
@@ -264,6 +276,13 @@ export default function SecretariatManager({
             death_suket_number: d.death_suket_number || '',
             death_suket_date: d.death_suket_date || '',
             death_cause: d.death_cause || 'Sakit',
+          }
+        : isMaritalReq
+        ? {
+            cert_subtype: 'belum_menikah',
+            marital_cert_variant: d.marital_cert_variant || 'belum_menikah',
+            spouse_name: d.spouse_name || '',
+            spouse_event_date: d.spouse_event_date || '',
           }
         : {};
 
@@ -379,6 +398,10 @@ export default function SecretariatManager({
       death_suket_number: m.death_suket_number || '',
       death_suket_date: m.death_suket_date || '',
       death_cause: m.death_cause || 'Sakit',
+      cert_subtype: m.cert_subtype || 'umum',
+      marital_cert_variant: m.marital_cert_variant || 'belum_menikah',
+      spouse_name: m.spouse_name || '',
+      spouse_event_date: m.spouse_event_date || '',
       event_date: m.event_date || '',
       event_time: m.event_time || '',
       event_place: m.event_place || '',
@@ -421,6 +444,14 @@ export default function SecretariatManager({
               death_suket_number: letterForm.death_suket_number,
               death_suket_date: letterForm.death_suket_date,
               death_cause: letterForm.death_cause,
+            }
+          : letterForm.template_type === 'surat_keterangan' &&
+            letterForm.cert_subtype === 'belum_menikah'
+          ? {
+              cert_subtype: 'belum_menikah',
+              marital_cert_variant: letterForm.marital_cert_variant || 'belum_menikah',
+              spouse_name: letterForm.spouse_name || '',
+              spouse_event_date: letterForm.spouse_event_date || '',
             }
           : letterForm.template_type === 'surat_undangan'
           ? {
@@ -1430,6 +1461,99 @@ export default function SecretariatManager({
                 </div>
               )}
 
+              {/* Extra Fields for Surat Keterangan (Umum vs Belum Menikah / Janda / Duda) */}
+              {letterForm.template_type === 'surat_keterangan' && (() => {
+                const selectedMarital =
+                  MARITAL_CERT_VARIANTS.find(
+                    (v) => v.value === letterForm.marital_cert_variant
+                  ) || MARITAL_CERT_VARIANTS[0];
+                return (
+                  <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50/40 p-4">
+                    <div>
+                      <label className="mb-1 block font-bold text-teal-950">
+                        Sub-Format Surat Keterangan
+                      </label>
+                      <select
+                        value={letterForm.cert_subtype}
+                        onChange={(e) =>
+                          setLetterForm({ ...letterForm, cert_subtype: e.target.value })
+                        }
+                        className="w-full rounded-xl border border-teal-200 bg-white px-3 py-2 text-sm font-semibold"
+                      >
+                        <option value="umum">Surat Keterangan Umum / Domisili</option>
+                        <option value="belum_menikah">
+                          Surat Keterangan Belum Menikah / Janda / Duda (Template KET-04)
+                        </option>
+                      </select>
+                    </div>
+
+                    {letterForm.cert_subtype === 'belum_menikah' && (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block font-bold text-slate-700">
+                            Status Pernikahan yang Diterangkan
+                          </label>
+                          <select
+                            value={letterForm.marital_cert_variant}
+                            onChange={(e) =>
+                              setLetterForm({
+                                ...letterForm,
+                                marital_cert_variant: e.target.value,
+                              })
+                            }
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                          >
+                            {MARITAL_CERT_VARIANTS.map((v) => (
+                              <option key={v.value} value={v.value}>
+                                {v.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {selectedMarital.needsSpouse && (
+                          <>
+                            <div>
+                              <label className="mb-1 block font-bold text-slate-700">
+                                {selectedMarital.spouseLabel}
+                              </label>
+                              <input
+                                type="text"
+                                value={letterForm.spouse_name}
+                                onChange={(e) =>
+                                  setLetterForm({
+                                    ...letterForm,
+                                    spouse_name: e.target.value,
+                                  })
+                                }
+                                placeholder="Agus Dumadi bin Soepardi Kartodidjoyo"
+                                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block font-bold text-slate-700">
+                                {selectedMarital.dateLabel}
+                              </label>
+                              <input
+                                type="date"
+                                value={letterForm.spouse_event_date}
+                                onChange={(e) =>
+                                  setLetterForm({
+                                    ...letterForm,
+                                    spouse_event_date: e.target.value,
+                                  })
+                                }
+                                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Extra Fields for Surat Keterangan Kematian */}
               {letterForm.template_type === 'surat_kematian' && (
                 <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
@@ -1779,6 +1903,17 @@ function RequestLetterCard({
               <span className="text-slate-400">WA Pemohon:</span>{' '}
               <strong>{citizenPhone || '-'}</strong>
             </p>
+            {d.marital_cert_variant && (
+              <p className="text-teal-800 sm:col-span-2">
+                <span className="text-teal-600">Status Surat:</span>{' '}
+                <strong>
+                  {MARITAL_CERT_VARIANTS.find((v) => v.value === d.marital_cert_variant)?.label ||
+                    d.marital_cert_variant}
+                  {d.spouse_name ? ` • ${d.spouse_name}` : ''}
+                  {d.spouse_event_date ? ` (${formatDate(d.spouse_event_date)})` : ''}
+                </strong>
+              </p>
+            )}
             {d.death_date && (
               <p className="text-rose-800 sm:col-span-2">
                 <span className="text-rose-500">Wafat:</span>{' '}

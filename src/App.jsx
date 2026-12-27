@@ -264,6 +264,7 @@ export default function App() {
                 user={session?.user || null}
                 profile={profile}
                 rtProfile={rtProfile}
+                officials={officials}
                 onOpenAuth={(mode) => setAuthModalMode(mode)}
                 onRefreshProfile={() => fetchUserProfile(session?.user?.id)}
                 onNotify={notify}

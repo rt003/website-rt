@@ -1766,508 +1766,640 @@ export default function CitizenPortal({
       )}
 
       {/* TAB 3: PENGAJUAN SURAT MANDIRI + LIVE PREVIEW */}
-      {!loading && subTab === 'surat' && (
-        <div className="space-y-6">
-          {/* Split-Screen: Left = Form Isian Mandiri, Right = Sticky Kertas A4 Live Preview */}
-          <div className="grid items-start gap-6 lg:grid-cols-12">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-6">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">
-                    Pengajuan Surat Mandiri
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Pilih anggota keluarga dari KK (otomatis terisi) atau lengkapi mandiri, lalu
-                    periksa naskahnya pada <strong>Live Preview</strong> sebelum dikirim.
-                  </p>
-                </div>
-                <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                  Privat
-                </span>
-              </div>
+      {!loading && subTab === 'surat' && (() => {
+        const isDeathLetter = letterForm.letter_type.toLowerCase().includes('kematian');
+        const activeKkMembers = members.filter((m) => m.status === 'aktif');
+        const guide = getLetterAttachmentGuide(letterForm.letter_type);
+        const hasHouseholdKkScan = Boolean(household?.kk_document_path);
+        const nikLen = (letterForm.nik || '').trim().length;
+        const inputCls =
+          'h-10 w-full rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 text-sm text-slate-800 transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-3 focus:ring-emerald-500/15';
 
-              <form onSubmit={handleSubmitLetter} className="mt-4 space-y-3.5">
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    1. Jenis Surat yang Diajukan *
-                  </label>
-                  <select
-                    value={letterForm.letter_type}
-                    onChange={(e) =>
-                      setLetterForm({ ...letterForm, letter_type: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
-                  >
-                    {LETTER_TYPES.map((lt) => (
-                      <option key={lt} value={lt}>
-                        {lt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+        const quickPurposes = [
+          'Pengurusan Perpanjangan / Pembuatan KTP-el di Kelurahan Cipondoh',
+          'Pengurusan Pembuatan SKCK di Kepolisian',
+          'Pengurusan Pembaruan Data Kartu Keluarga (KK)',
+          'Mengurus Surat Keterangan Waris / Administrasi Bank',
+        ];
 
-                {/* Auto-Fill dari Anggota KK */}
-                <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/80 to-teal-50/40 p-3.5">
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-emerald-900">
-                    <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
-                    2. Isi Otomatis dari Daftar Anggota KK Rumah Anda
-                  </label>
-                  <select
-                    value={letterForm.member_id}
-                    onChange={(e) => handleSelectLetterMember(e.target.value)}
-                    className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">— Isi Mandiri / Bukan dari Daftar KK —</option>
-                    {members
-                      .filter((m) => m.status === 'aktif')
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.full_name} ({m.relation})
-                          {m.nik ? ` • NIK ${maskNik(m.nik)}` : ''}
-                        </option>
-                      ))}
-                  </select>
-                  <p className="mt-1.5 text-[11px] text-emerald-800/80">
-                    Setelah dipilih, mohon periksa kembali setiap kolom di bawah — seluruh data
-                    tetap dapat Anda ubah sebelum dikirim.
-                  </p>
-                </div>
-
-                {/* Biodata Mandiri */}
-                <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    3. Biodata pada Surat (Dapat Diedit Mandiri)
-                  </p>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Nama Lengkap sesuai KTP/KK *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={letterForm.applicant_name}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, applicant_name: e.target.value })
-                        }
-                        placeholder="Nama lengkap yang diterangkan"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      />
+        return (
+          <div className="space-y-6">
+            {/* Split-Screen: Left = Modern Form Card, Right = Sticky Kertas A4 Live Preview */}
+            <div className="grid items-start gap-6 lg:grid-cols-12">
+              <div className="overflow-hidden rounded-2xl border border-emerald-200/80 bg-white shadow-sm lg:col-span-6">
+                {/* Symmetrical Top Header Band (Matches Live Preview Header) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-5 py-3 text-white">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+                      <FileText className="h-4 w-4 text-emerald-200" />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        NIK (16 Digit)
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={16}
-                        value={letterForm.nik}
-                        onChange={(e) =>
-                          setLetterForm({
-                            ...letterForm,
-                            nik: e.target.value.replace(/\D/g, ''),
-                          })
-                        }
-                        placeholder="367105xxxxxxxxxx"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none"
-                      />
+                      <h2 className="text-sm font-extrabold tracking-wide">
+                        Pengajuan Surat Mandiri
+                      </h2>
+                      <p className="text-[10.5px] text-emerald-100/90">
+                        Pilih anggota KK atau isi mandiri • Cek pratinjau sebelum kirim
+                      </p>
                     </div>
                   </div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-50 ring-1 ring-white/25">
+                    <Lock className="h-2.5 w-2.5 text-emerald-200" />
+                    Layanan Privat
+                  </span>
+                </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <form
+                  onSubmit={handleSubmitLetter}
+                  className="divide-y divide-slate-100 p-5 sm:p-6"
+                >
+                  {/* STEP 1: JENIS SURAT & PILIH ANGGOTA KK */}
+                  <div className="space-y-3.5 pb-5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                        1
+                      </span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                        Jenis Layanan &amp; Pemohon
+                      </h3>
+                    </div>
+
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Jenis Kelamin
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                        Jenis Surat Resmi <span className="text-rose-500">*</span>
                       </label>
                       <select
-                        value={letterForm.gender}
+                        value={letterForm.letter_type}
                         onChange={(e) =>
-                          setLetterForm({ ...letterForm, gender: e.target.value })
+                          setLetterForm({ ...letterForm, letter_type: e.target.value })
                         }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                        className="h-10.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-slate-800 shadow-2xs transition focus:border-emerald-500 focus:outline-none focus:ring-3 focus:ring-emerald-500/15"
                       >
-                        <option value="Laki-Laki">Laki-Laki</option>
-                        <option value="Perempuan">Perempuan</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Tempat Lahir
-                      </label>
-                      <input
-                        type="text"
-                        value={letterForm.birth_place}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, birth_place: e.target.value })
-                        }
-                        placeholder="Tangerang"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Tanggal Lahir
-                      </label>
-                      <input
-                        type="date"
-                        value={letterForm.birth_date}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, birth_date: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Agama
-                      </label>
-                      <select
-                        value={letterForm.religion}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, religion: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      >
-                        {RELIGIONS.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
+                        {LETTER_TYPES.map((lt) => (
+                          <option key={lt} value={lt}>
+                            {lt}
                           </option>
                         ))}
                       </select>
                     </div>
+
+                    {/* Interactive Member Quick-Pick Pills */}
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Pekerjaan
-                      </label>
-                      <input
-                        type="text"
-                        value={letterForm.occupation}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, occupation: e.target.value })
-                        }
-                        placeholder="Karyawan Swasta / Pelajar / IRT"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Alamat Unit Rumah *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={letterForm.house_address}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, house_address: e.target.value })
-                        }
-                        placeholder="Jl. Gitar Blok F/14"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        No. WhatsApp Pemohon (untuk kabar siap diambil)
-                      </label>
-                      <input
-                        type="text"
-                        value={letterForm.phone}
-                        onChange={(e) =>
-                          setLetterForm({ ...letterForm, phone: e.target.value })
-                        }
-                        placeholder="08xxxxxxxxxx"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Khusus Surat Keterangan Kematian */}
-                {letterForm.letter_type.toLowerCase().includes('kematian') && (
-                  <div className="space-y-3 rounded-2xl border border-slate-300 bg-slate-100/70 p-3.5">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
-                      Detail II. Keterangan Meninggal Dunia
-                    </p>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Hari / Tanggal Meninggal *
-                        </label>
-                        <input
-                          type="date"
-                          required
-                          value={letterForm.death_date}
-                          onChange={(e) =>
-                            setLetterForm({ ...letterForm, death_date: e.target.value })
-                          }
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Waktu Meninggal
-                        </label>
-                        <input
-                          type="text"
-                          value={letterForm.death_time}
-                          onChange={(e) =>
-                            setLetterForm({ ...letterForm, death_time: e.target.value })
-                          }
-                          placeholder="Pukul 06.16 WIB"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Tempat Meninggal
-                        </label>
-                        <input
-                          type="text"
-                          value={letterForm.death_place}
-                          onChange={(e) =>
-                            setLetterForm({ ...letterForm, death_place: e.target.value })
-                          }
-                          placeholder="RSUD Kota Tangerang / Kediaman"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Penyebab
-                        </label>
-                        <input
-                          type="text"
-                          value={letterForm.death_cause}
-                          onChange={(e) =>
-                            setLetterForm({ ...letterForm, death_cause: e.target.value })
-                          }
-                          placeholder="Sakit"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Nomor SUKET Kematian Rumah Sakit (isi &ldquo;-&rdquo; bila wafat di rumah)
-                        </label>
-                        <input
-                          type="text"
-                          value={letterForm.death_suket_number}
-                          onChange={(e) =>
-                            setLetterForm({
-                              ...letterForm,
-                              death_suket_number: e.target.value,
-                            })
-                          }
-                          placeholder="Contoh: 3671208/073/12941 IPJ RSUD-KT/XI/2026"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Tanggal SUKET Kematian Rumah Sakit (Opsional)
-                        </label>
-                        <input
-                          type="date"
-                          value={letterForm.death_suket_date}
-                          onChange={(e) =>
-                            setLetterForm({
-                              ...letterForm,
-                              death_suket_date: e.target.value,
-                            })
-                          }
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    {letterForm.letter_type.toLowerCase().includes('kematian')
-                      ? '4. Catatan Pengantar untuk Sekretaris RT (Opsional — tidak tercetak di surat)'
-                      : '4. Keperluan & Uraian Surat *'}
-                  </label>
-                  <textarea
-                    rows={letterForm.letter_type.toLowerCase().includes('kematian') ? 2 : 3}
-                    required={!letterForm.letter_type.toLowerCase().includes('kematian')}
-                    value={letterForm.purpose}
-                    onChange={(e) => setLetterForm({ ...letterForm, purpose: e.target.value })}
-                    placeholder={
-                      letterForm.letter_type.toLowerCase().includes('kematian')
-                        ? 'Opsional: catatan bagi Sekretaris RT (naskah Surat Keterangan Kematian sudah otomatis mengikuti template baku RT 003)...'
-                        : 'Contoh: Mengurus Surat Keterangan Waris / Pengurusan perpanjangan KTP-el di Kelurahan Cipondoh...'
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-
-                {/* 5. Lampiran Berkas Pendukung (Opsi 1: Cerdas & Privat) */}
-                {(() => {
-                  const guide = getLetterAttachmentGuide(letterForm.letter_type);
-                  const hasHouseholdKkScan = Boolean(household?.kk_document_path);
-                  return (
-                    <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
-                          <Paperclip className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>
-                            5. Lampiran Berkas Pendukung{' '}
-                            {hasHouseholdKkScan ? '(Disarankan)' : '(Wajib min. 1 berkas *)'}
-                          </span>
-                        </label>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">
-                          Maks. 3 Foto / PDF
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                          <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                          Isi Cepat dari Anggota KK
+                        </span>
+                        <span className="text-[10.5px] text-slate-400">
+                          Klik nama untuk isi otomatis
                         </span>
                       </div>
 
-                      {/* Panduan Dinamis Sesuai Jenis Surat */}
-                      <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-950">
-                        <p className="font-bold">Saran berkas: {guide.recommendedDocs}</p>
-                        <p className="mt-0.5 text-sky-800/90">{guide.note}</p>
-                      </div>
-
-                      {/* Status Integrasi dengan Arsip Scan KK Rumah (Opsi 1) */}
-                      {hasHouseholdKkScan ? (
-                        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-900">
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                          <span>
-                            <strong>Scan KK rumah Anda sudah tersimpan</strong> &amp; dapat dilihat
-                            Sekretaris RT (tidak perlu unggah ulang KK). Cukup lampirkan berkas
-                            tambahan seperti KTP / Surat RS bila ada.
-                          </span>
+                      {activeKkMembers.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeKkMembers.map((m) => {
+                            const selected = letterForm.member_id === m.id;
+                            const initials = (m.full_name || 'W')
+                              .split(' ')
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((w) => w[0]?.toUpperCase())
+                              .join('');
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => handleSelectLetterMember(m.id)}
+                                className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left text-xs transition ${
+                                  selected
+                                    ? 'border-emerald-600 bg-emerald-50/90 text-emerald-950 shadow-2xs ring-2 ring-emerald-500/15'
+                                    : 'border-slate-200 bg-slate-50/60 text-slate-700 hover:border-emerald-300 hover:bg-white'
+                                }`}
+                              >
+                                <span
+                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold ${
+                                    selected
+                                      ? 'bg-emerald-700 text-white'
+                                      : 'bg-slate-200/80 text-slate-600'
+                                  }`}
+                                >
+                                  {initials}
+                                </span>
+                                <span className="leading-tight">
+                                  <span className="block font-bold">{m.full_name}</span>
+                                  <span className="block text-[10px] text-slate-500">
+                                    {m.relation}
+                                  </span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectLetterMember('')}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                              !letterForm.member_id
+                                ? 'border-teal-600 bg-teal-50 text-teal-900 ring-2 ring-teal-500/15'
+                                : 'border-dashed border-slate-300 bg-white text-slate-600 hover:border-slate-400'
+                            }`}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Isi Manual
+                          </button>
                         </div>
                       ) : (
-                        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                          <span>
-                            Rumah Anda belum mengunggah Scan KK di tab <em>Data Keluarga</em>.{' '}
-                            <strong>Wajib melampirkan minimal 1 foto/PDF pendukung</strong> (misal
-                            foto KTP atau KK) untuk dasar verifikasi Sekretaris RT.
-                          </span>
-                        </div>
+                        <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500 ring-1 ring-slate-200/70">
+                          Daftar anggota KK belum diisi di tab <em>Data Keluarga</em> — silakan
+                          ketik biodata pemohon di bawah ini.
+                        </p>
                       )}
+                    </div>
+                  </div>
 
-                      {/* Daftar File yang Akan Diunggah */}
-                      {pendingLetterFiles.length > 0 && (
-                        <div className="space-y-1.5">
-                          {pendingLetterFiles.map((f, idx) => (
-                            <div
-                              key={`${f.name}-${idx}`}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs"
-                            >
-                              <div className="flex min-w-0 items-center gap-2">
-                                <Paperclip className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                                <span className="truncate font-semibold text-slate-800">
-                                  {f.name}
-                                </span>
-                                <span className="shrink-0 text-[10px] text-slate-400">
-                                  ({Math.max(1, Math.round(f.size / 1024))} KB)
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleRemovePendingLetterFile(idx)}
-                                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                title="Hapus lampiran ini"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                  {/* STEP 2: IDENTITAS / BIODATA PADA SURAT */}
+                  <div className="space-y-3.5 py-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                          2
+                        </span>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          {isDeathLetter ? 'Identitas Jenazah' : 'Biodata pada Surat'}
+                        </h3>
+                      </div>
+                      <span className="text-[10.5px] font-medium text-slate-400">
+                        Dapat disunting mandiri
+                      </span>
+                    </div>
 
-                      {/* Tombol Pilih Foto Kamera / Galeri / PDF */}
-                      {pendingLetterFiles.length < 3 && (
-                        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-white px-3 py-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50">
-                          <Upload className="h-4 w-4 text-emerald-600" />
-                          <span>
-                            {pendingLetterFiles.length === 0
-                              ? 'Ambil Foto Kamera / Pilih Berkas (JPG, PNG, PDF)'
-                              : '+ Tambah Berkas Pendukung Lainnya'}
-                          </span>
-                          <input
-                            type="file"
-                            multiple
-                            accept="image/jpeg,image/png,image/webp,application/pdf"
-                            className="hidden"
-                            onChange={(e) => {
-                              handleAddLetterFiles(e.target.files);
-                              e.target.value = '';
-                            }}
-                          />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Nama Lengkap (sesuai KTP/KK) <span className="text-rose-500">*</span>
                         </label>
-                      )}
+                        <input
+                          type="text"
+                          required
+                          value={letterForm.applicant_name}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, applicant_name: e.target.value })
+                          }
+                          placeholder="Masukkan nama lengkap tanpa singkatan"
+                          className={inputCls}
+                        />
+                      </div>
 
-                      <p className="text-[10.5px] text-slate-500">
-                        <Lock className="mr-1 inline h-3 w-3 text-emerald-600" />
-                        Terenkripsi privat (hanya diakses Anda, Sekretaris RT &amp; Ketua RT). Foto
-                        kamera HP otomatis dikompres agar cepat terunggah.
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold text-slate-600">
+                            NIK (16 Digit)
+                          </label>
+                          {nikLen > 0 && (
+                            <span
+                              className={`font-mono text-[10px] font-bold ${
+                                nikLen === 16 ? 'text-emerald-600' : 'text-amber-600'
+                              }`}
+                            >
+                              {nikLen}/16
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={16}
+                          value={letterForm.nik}
+                          onChange={(e) =>
+                            setLetterForm({
+                              ...letterForm,
+                              nik: e.target.value.replace(/\D/g, ''),
+                            })
+                          }
+                          placeholder="367105xxxxxxxxxx"
+                          className={`${inputCls} font-mono`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Jenis Kelamin
+                        </label>
+                        <select
+                          value={letterForm.gender}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, gender: e.target.value })
+                          }
+                          className={inputCls}
+                        >
+                          <option value="Laki-Laki">Laki-Laki</option>
+                          <option value="Perempuan">Perempuan</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Tempat Lahir
+                        </label>
+                        <input
+                          type="text"
+                          value={letterForm.birth_place}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, birth_place: e.target.value })
+                          }
+                          placeholder="Contoh: Tangerang"
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Tanggal Lahir
+                        </label>
+                        <input
+                          type="date"
+                          value={letterForm.birth_date}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, birth_date: e.target.value })
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Agama
+                        </label>
+                        <select
+                          value={letterForm.religion}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, religion: e.target.value })
+                          }
+                          className={inputCls}
+                        >
+                          {RELIGIONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Pekerjaan
+                        </label>
+                        <input
+                          type="text"
+                          value={letterForm.occupation}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, occupation: e.target.value })
+                          }
+                          placeholder="Karyawan Swasta / Pelajar / IRT"
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          Alamat Unit Rumah <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={letterForm.house_address}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, house_address: e.target.value })
+                          }
+                          placeholder="Jl. Gitar Blok F/14"
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          No. WhatsApp Pemohon
+                        </label>
+                        <input
+                          type="text"
+                          value={letterForm.phone}
+                          onChange={(e) =>
+                            setLetterForm({ ...letterForm, phone: e.target.value })
+                          }
+                          placeholder="08xxxxxxxxxx"
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Sub-panel Khusus Surat Keterangan Kematian */}
+                    {isDeathLetter && (
+                      <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                            Keterangan Meninggal Dunia
+                          </p>
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            Bagian II Surat
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Tanggal Meninggal <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={letterForm.death_date}
+                              onChange={(e) =>
+                                setLetterForm({ ...letterForm, death_date: e.target.value })
+                              }
+                              className={`${inputCls} bg-white`}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Waktu Meninggal
+                            </label>
+                            <input
+                              type="text"
+                              value={letterForm.death_time}
+                              onChange={(e) =>
+                                setLetterForm({ ...letterForm, death_time: e.target.value })
+                              }
+                              placeholder="Pukul 06.16 WIB"
+                              className={`${inputCls} bg-white`}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Tempat Meninggal
+                            </label>
+                            <input
+                              type="text"
+                              value={letterForm.death_place}
+                              onChange={(e) =>
+                                setLetterForm({ ...letterForm, death_place: e.target.value })
+                              }
+                              placeholder="RSUD Kota Tangerang / Kediaman"
+                              className={`${inputCls} bg-white`}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Penyebab
+                            </label>
+                            <input
+                              type="text"
+                              value={letterForm.death_cause}
+                              onChange={(e) =>
+                                setLetterForm({ ...letterForm, death_cause: e.target.value })
+                              }
+                              placeholder="Sakit"
+                              className={`${inputCls} bg-white`}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Nomor SUKET Kematian RS
+                            </label>
+                            <input
+                              type="text"
+                              value={letterForm.death_suket_number}
+                              onChange={(e) =>
+                                setLetterForm({
+                                  ...letterForm,
+                                  death_suket_number: e.target.value,
+                                })
+                              }
+                              placeholder="No. Surat RS (isi - jika di rumah)"
+                              className={`${inputCls} bg-white`}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              Tanggal SUKET RS (Opsional)
+                            </label>
+                            <input
+                              type="date"
+                              value={letterForm.death_suket_date}
+                              onChange={(e) =>
+                                setLetterForm({
+                                  ...letterForm,
+                                  death_suket_date: e.target.value,
+                                })
+                              }
+                              className={`${inputCls} bg-white`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* STEP 3: KEPERLUAN / CATATAN */}
+                  <div className="space-y-2.5 py-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                          3
+                        </span>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          {isDeathLetter
+                            ? 'Catatan Pengantar (Opsional)'
+                            : 'Keperluan Surat'}
+                          {!isDeathLetter && <span className="ml-0.5 text-rose-500">*</span>}
+                        </h3>
+                      </div>
+                      {isDeathLetter && (
+                        <span className="text-[10.5px] text-slate-400">
+                          Tidak tercetak di naskah surat
+                        </span>
+                      )}
+                    </div>
+
+                    {!isDeathLetter && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {quickPurposes.map((qp) => (
+                          <button
+                            key={qp}
+                            type="button"
+                            onClick={() => setLetterForm({ ...letterForm, purpose: qp })}
+                            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] font-semibold text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50/70 hover:text-emerald-900"
+                          >
+                            + {qp.replace(/^Pengurusan |^Mengurus /, '')}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <textarea
+                      rows={isDeathLetter ? 2 : 3}
+                      required={!isDeathLetter}
+                      value={letterForm.purpose}
+                      onChange={(e) => setLetterForm({ ...letterForm, purpose: e.target.value })}
+                      placeholder={
+                        isDeathLetter
+                          ? 'Opsional: tuliskan pesan tambahan untuk Sekretaris RT bila diperlukan...'
+                          : 'Tuliskan keperluan secara resmi, contoh: Mengurus Surat Keterangan Waris...'
+                      }
+                      className="w-full rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 py-2.5 text-sm text-slate-800 transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-3 focus:ring-emerald-500/15"
+                    />
+                  </div>
+
+                  {/* STEP 4: LAMPIRAN BERKAS PENDUKUNG (CLEAN UNIFIED UPLOADER) */}
+                  <div className="space-y-3 py-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                          4
+                        </span>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          Berkas Pendukung Verifikasi
+                        </h3>
+                      </div>
+
+                      {hasHouseholdKkScan ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                          Scan KK Tersimpan • Opsional
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
+                          <AlertTriangle className="h-3 w-3 text-amber-600" />
+                          Wajib min. 1 berkas *
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Unified Calm Info Strip */}
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-slate-600">
+                      <p>
+                        <strong className="text-slate-800">Dokumen disarankan:</strong>{' '}
+                        {guide.recommendedDocs}.
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {hasHouseholdKkScan
+                          ? 'Arsip Scan KK rumah Anda sudah tersedia bagi Sekretaris RT (tidak perlu unggah ulang KK).'
+                          : 'Rumah Anda belum mengunggah Scan KK di tab Data Keluarga — mohon lampirkan minimal 1 foto/PDF KTP atau KK.'}
                       </p>
                     </div>
-                  );
-                })()}
 
-                {/* Tombol Toggle Pratinjau Khusus HP & Tablet */}
-                <div className="lg:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowMobilePreview((v) => !v)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50/80 py-2.5 text-xs font-extrabold text-emerald-900 transition hover:bg-emerald-100"
-                  >
-                    {showMobilePreview ? (
-                      <>
-                        <EyeOff className="h-4 w-4 text-emerald-700" />
-                        Sembunyikan Pratinjau Wujud Surat
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="h-4 w-4 text-emerald-700" />
-                        Pratinjau Wujud Surat Resmi (Live Preview)
-                      </>
+                    {/* Staged Files List */}
+                    {pendingLetterFiles.length > 0 && (
+                      <div className="space-y-1.5">
+                        {pendingLetterFiles.map((f, idx) => (
+                          <div
+                            key={`${f.name}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/40 px-3.5 py-2 text-xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <Paperclip className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              <span className="truncate font-semibold text-slate-800">
+                                {f.name}
+                              </span>
+                              <span className="shrink-0 text-[10.5px] text-slate-400">
+                                ({Math.max(1, Math.round(f.size / 1024))} KB)
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePendingLetterFile(idx)}
+                              className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                              title="Hapus lampiran"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     )}
-                  </button>
 
-                  {showMobilePreview && (
-                    <div className="mt-3">
-                      <LetterLivePreview
-                        letterForm={letterForm}
-                        rtProfile={rtProfile}
-                        officials={officials}
-                      />
+                    {/* Modern Dropzone Button */}
+                    {pendingLetterFiles.length < 3 && (
+                      <label className="group flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 transition hover:border-emerald-500 hover:bg-emerald-50/30">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 transition group-hover:bg-emerald-600 group-hover:text-white">
+                          <Upload className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800 group-hover:text-emerald-900">
+                            {pendingLetterFiles.length === 0
+                              ? 'Ambil Foto Kamera / Pilih Berkas Pendukung'
+                              : `+ Tambah Berkas Lainnya (${pendingLetterFiles.length}/3)`}
+                          </p>
+                          <p className="truncate text-[10.5px] text-slate-500">
+                            JPG, PNG, atau PDF (maks. 3 file) • Kompresi otomatis &amp; terenkripsi
+                            privat
+                          </p>
+                        </div>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          className="hidden"
+                          onChange={(e) => {
+                            handleAddLetterFiles(e.target.files);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  {/* FOOTER ACTION BAR */}
+                  <div className="space-y-3 pt-5">
+                    {/* Mobile & Tablet Live Preview Toggle */}
+                    <div className="lg:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowMobilePreview((v) => !v)}
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs font-extrabold text-emerald-900 transition hover:bg-emerald-100"
+                      >
+                        {showMobilePreview ? (
+                          <>
+                            <EyeOff className="h-4 w-4 text-emerald-700" />
+                            Sembunyikan Live Preview Surat
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-4 w-4 text-emerald-700" />
+                            Lihat Live Preview Wujud Surat
+                          </>
+                        )}
+                      </button>
+
+                      {showMobilePreview && (
+                        <div className="mt-3">
+                          <LetterLivePreview
+                            letterForm={letterForm}
+                            rtProfile={rtProfile}
+                            officials={officials}
+                          />
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={submittingLetter}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3 text-sm font-bold text-white shadow-sm hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60"
-                >
-                  <Send className="h-4 w-4" />
-                  {submittingLetter
-                    ? 'Mengirim Pengajuan...'
-                    : 'Kirim Permohonan Surat ke Sekretaris RT'}
-                </button>
-              </form>
-            </div>
+                    <button
+                      type="submit"
+                      disabled={submittingLetter}
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 text-sm font-bold text-white shadow-md shadow-emerald-900/15 transition hover:from-emerald-800 hover:to-teal-800 disabled:opacity-60"
+                    >
+                      <Send className="h-4 w-4" />
+                      {submittingLetter
+                        ? 'Mengirim Pengajuan & Mengunggah Berkas...'
+                        : 'Kirim Permohonan Surat ke Sekretaris RT'}
+                    </button>
+                  </div>
+                </form>
+              </div>
 
-            {/* Right Pane on Desktop: Sticky Live Preview Kertas A4 */}
-            <div className="hidden lg:col-span-6 lg:sticky lg:top-24 lg:block">
-              <LetterLivePreview
-                letterForm={letterForm}
-                rtProfile={rtProfile}
-                officials={officials}
-              />
+              {/* Right Pane on Desktop: Sticky Live Preview Kertas A4 */}
+              <div className="hidden lg:col-span-6 lg:sticky lg:top-24 lg:block">
+                <LetterLivePreview
+                  letterForm={letterForm}
+                  rtProfile={rtProfile}
+                  officials={officials}
+                />
+              </div>
             </div>
-          </div>
 
           {/* Bottom Full-Width Section: Riwayat & Status Surat Saya */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -2417,8 +2549,9 @@ export default function CitizenPortal({
               )}
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* TAB 4: LAPOR TAMU / WARGA BARU / ASPIRASI */}
       {!loading && subTab === 'lapor' && (

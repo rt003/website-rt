@@ -830,7 +830,7 @@ export default function AdminPanel({
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {SITE_THEMES.map((theme) => {
                   const activeThemeId = rtProfile?.site_theme || DEFAULT_SITE_THEME;
                   const isActive = activeThemeId === theme.id;

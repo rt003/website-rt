@@ -1,8 +1,15 @@
 export const SITE_THEMES = [
   {
+    id: 'colorful',
+    name: 'Colorful',
+    tagline: 'Ceria, modern & penuh energi (Sunset → Berry → Violet)',
+    themeColor: '#9e2a6b',
+    swatches: ['#D95326', '#B32D68', '#6334B5', '#4F46E5', '#FFEBD6', '#FAF7FA'],
+  },
+  {
     id: 'sage_coastal',
     name: 'Sage & Coastal Cream',
-    tagline: 'Tenang, hangat & berkelas (Palet Pilihan RT 003)',
+    tagline: 'Tenang, hangat & berkelas (Botanical Sage)',
     themeColor: '#414b42',
     swatches: ['#657166', '#99CDD8', '#DAEBE3', '#FDE8D3', '#F3C3B2', '#CFD6C4'],
   },
@@ -22,7 +29,7 @@ export const SITE_THEMES = [
   },
 ];
 
-export const DEFAULT_SITE_THEME = 'sage_coastal';
+export const DEFAULT_SITE_THEME = 'colorful';
 const THEME_STORAGE_KEY = 'rt003_site_theme';
 
 export function getThemeMeta(themeId) {

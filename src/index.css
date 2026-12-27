@@ -2,10 +2,78 @@
 
 /* =====================================================================
    DYNAMIC SITE THEMES (Tailwind CSS v4 Runtime Color Overrides)
-   1. sage_coastal      -> #657166, #99CDD8, #DAEBE3, #FDE8D3, #F3C3B2, #CFD6C4
-   2. emerald_asri      -> Native Tailwind Emerald / Teal
-   3. navy_pemerintahan -> Formal Government Navy / Coastal Steel
+   1. colorful          -> Sunset Orange -> Berry Magenta -> Royal Violet
+   2. sage_coastal      -> #657166, #99CDD8, #DAEBE3, #FDE8D3, #F3C3B2, #CFD6C4
+   3. emerald_asri      -> Native Tailwind Emerald / Teal
+   4. navy_pemerintahan -> Formal Government Navy / Coastal Steel
    ===================================================================== */
+
+:root[data-theme="colorful"] {
+  /* Primary: Royal Violet / Deep Plum (high WCAG contrast on white cards) */
+  --color-emerald-50: #f8f3fc;
+  --color-emerald-100: #f0e3fa;
+  --color-emerald-200: #dfc5f3;
+  --color-emerald-300: #c59be8;
+  --color-emerald-400: #a66ad8;
+  --color-emerald-500: #8543c2;
+  --color-emerald-600: #6d31a8;
+  --color-emerald-700: #5a268f;
+  --color-emerald-800: #4b1f78;
+  --color-emerald-900: #3a175e;
+  --color-emerald-950: #250e3d;
+
+  /* Secondary: Vibrant Berry Magenta */
+  --color-teal-50: #fdf2f6;
+  --color-teal-100: #fbe2ec;
+  --color-teal-200: #f6c4d9;
+  --color-teal-300: #ee97bc;
+  --color-teal-400: #df6496;
+  --color-teal-500: #c63d75;
+  --color-teal-600: #ad2960;
+  --color-teal-700: #932052;
+  --color-teal-800: #7a1a44;
+  --color-teal-900: #5e1334;
+  --color-teal-950: #3d0b22;
+
+  /* Cool Info Accent: Vibrant Indigo-Blue */
+  --color-sky-50: #f1f4ff;
+  --color-sky-100: #e0e7ff;
+  --color-sky-200: #c3d2fe;
+  --color-sky-300: #99b2fc;
+  --color-sky-600: #4355d6;
+  --color-sky-700: #3544b8;
+  --color-sky-800: #293696;
+  --color-sky-900: #1f2873;
+  --color-sky-950: #141a4d;
+
+  /* Warm Sunset Accent: Vibrant Tangerine / Apricot */
+  --color-amber-50: #fff6ed;
+  --color-amber-100: #ffebd6;
+  --color-amber-200: #fdd1a5;
+  --color-amber-300: #f9af6b;
+  --color-amber-400: #f18739;
+  --color-amber-500: #e26422;
+  --color-amber-600: #c94c19;
+  --color-amber-700: #a63b14;
+  --color-amber-800: #852f12;
+  --color-amber-900: #662410;
+  --color-amber-950: #421509;
+
+  /* Soft warm blush-lavender canvas */
+  --color-slate-50: #faf7fa;
+}
+
+/* Signature Colorful 3-stop gradients (Sunset Orange -> Berry Magenta -> Royal Violet) */
+:root[data-theme="colorful"] [class*="from-emerald-800"][class*="via-teal-800"],
+:root[data-theme="colorful"] [class*="from-emerald-900"][class*="via-teal-800"] {
+  background-image: linear-gradient(122deg, #d95326 0%, #b32d68 52%, #6334b5 100%) !important;
+}
+
+:root[data-theme="colorful"] [class*="from-emerald-600"][class*="to-teal-700"],
+:root[data-theme="colorful"] [class*="from-emerald-700"][class*="to-teal-700"],
+:root[data-theme="colorful"] [class*="from-emerald-600"][class*="to-teal-600"] {
+  background-image: linear-gradient(130deg, #5e35b1 0%, #a52866 62%, #d44d28 100%) !important;
+}
 
 :root[data-theme="sage_coastal"] {
   /* Primary: Deep Forest Sage (#657166) + Misty Mint (#DAEBE3) + Sage Mist (#CFD6C4) */

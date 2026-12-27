@@ -1036,7 +1036,7 @@ export default function CitizenPortal({
   return (
     <div className="space-y-6 pb-12">
       {/* Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-800 to-teal-800 p-6 text-white shadow-lg sm:p-8">
+      <div className="aurora-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-800 to-teal-800 p-6 text-white shadow-lg sm:p-8">
         <div className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-teal-400/20 blur-3xl" />
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div>

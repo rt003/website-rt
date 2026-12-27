@@ -112,7 +112,7 @@ export default function RegulationsPage({ rtProfile }) {
   return (
     <div className="space-y-8 pb-14">
       {/* Executive Legal Hero Header */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-800 px-6 py-8 text-white shadow-xl sm:px-10 sm:py-11">
+      <section className="aurora-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-800 px-6 py-8 text-white shadow-xl sm:px-10 sm:py-11">
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-400/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-10 h-64 w-64 rounded-full bg-emerald-300/15 blur-3xl" />
 

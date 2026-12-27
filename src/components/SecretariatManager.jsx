@@ -43,6 +43,7 @@ import {
   inferTemplateFromRequestType,
   isBelumMenikahRequestType,
   openLetterAttachment,
+  openReportAttachment,
   printOfficialLetterPdf,
   printPerformanceReportPdf,
 } from '../utils/secretariat';
@@ -1220,7 +1221,12 @@ export default function SecretariatManager({
               </p>
             ) : (
               filteredReports.map((r) => (
-                <ReportAdminCard key={r.id} report={r} onUpdate={handleUpdateReport} />
+                <ReportAdminCard
+                  key={r.id}
+                  report={r}
+                  onUpdate={handleUpdateReport}
+                  onNotify={onNotify}
+                />
               ))
             )}
           </div>
@@ -2147,7 +2153,7 @@ function RequestLetterCard({
   );
 }
 
-function ReportAdminCard({ report, onUpdate }) {
+function ReportAdminCard({ report, onUpdate, onNotify }) {
   const [status, setStatus] = useState(report.status);
   const [response, setResponse] = useState(report.admin_response || '');
   const meta = REPORT_STATUS_META[report.status] || REPORT_STATUS_META.baru;
@@ -2156,13 +2162,15 @@ function ReportAdminCard({ report, onUpdate }) {
     <div className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4 text-xs">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <span className="font-bold text-teal-700">
+          <span className="inline-flex rounded-md bg-teal-50 px-2 py-0.5 text-[10.5px] font-extrabold text-teal-800 ring-1 ring-teal-200/70">
             {REPORT_TYPE_LABELS[report.report_type] || report.report_type}
           </span>
-          <p className="text-sm font-extrabold text-slate-900">{report.subject}</p>
+          <p className="mt-1 text-sm font-extrabold text-slate-900">{report.subject}</p>
           <p className="text-slate-500">
             Pelapor: <strong>{report.reporter_name}</strong> ({report.house_address}) •{' '}
             {formatDate(report.created_at)}
+            {report.start_date ? ` • Periode: ${formatDate(report.start_date)}` : ''}
+            {report.end_date ? ` s.d. ${formatDate(report.end_date)}` : ''}
           </p>
         </div>
         <span className={`rounded-full border px-2.5 py-0.5 font-bold ${meta.badge}`}>
@@ -2172,6 +2180,41 @@ function ReportAdminCard({ report, onUpdate }) {
       <p className="mt-2 whitespace-pre-line rounded-xl bg-white p-3 text-sm text-slate-700 ring-1 ring-slate-100">
         {report.details}
       </p>
+
+      {/* Lampiran Dokumen / Foto Bukti Laporan (Privat & Sesuai RLS Jabatan) */}
+      {Array.isArray(report.attachments) && report.attachments.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
+          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-sky-900">
+            <Paperclip className="h-3.5 w-3.5 text-sky-700" />
+            Lampiran Pelapor:
+          </span>
+          {report.attachments.map((att, idx) => (
+            <button
+              key={att.path || idx}
+              type="button"
+              onClick={async () => {
+                try {
+                  await openReportAttachment(att.path);
+                } catch (err) {
+                  onNotify?.(err.message || 'Gagal membuka lampiran laporan.', 'error');
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-800 shadow-2xs hover:bg-sky-50"
+            >
+              <Paperclip className="h-3 w-3 text-sky-600" />
+              <span className="max-w-[180px] truncate">
+                {att.label || `Lampiran ${idx + 1}`}
+              </span>
+              {att.size ? (
+                <span className="text-[10px] font-normal text-slate-400">
+                  ({Math.max(1, Math.round(att.size / 1024))} KB)
+                </span>
+              ) : null}
+              <ExternalLink className="h-3 w-3" />
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <select

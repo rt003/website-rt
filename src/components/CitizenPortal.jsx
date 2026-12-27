@@ -59,11 +59,15 @@ import {
 import { getPermissions } from '../utils/roles';
 import {
   MARITAL_CERT_VARIANTS,
+  REPORT_CATEGORY_CONFIG,
   deleteLetterAttachments,
+  deleteReportAttachments,
   getLetterAttachmentGuide,
   isBelumMenikahRequestType,
   openLetterAttachment,
+  openReportAttachment,
   uploadLetterAttachment,
+  uploadReportAttachment,
 } from '../utils/secretariat';
 import LetterLivePreview from './LetterLivePreview';
 
@@ -160,6 +164,8 @@ export default function CitizenPortal({
     start_date: '',
     end_date: '',
   });
+  const [pendingReportFiles, setPendingReportFiles] = useState([]);
+  const [submittingReport, setSubmittingReport] = useState(false);
 
   const loadPrivateData = useCallback(async () => {
     if (!user) return;
@@ -805,13 +811,66 @@ export default function CitizenPortal({
     }
   };
 
-  // Submit Resident Report
+  const handleAddReportFiles = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (incoming.length === 0) return;
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    for (const f of incoming) {
+      if (!allowedMimes.includes(f.type)) {
+        onNotify?.('Format lampiran harus berupa Foto (JPG/PNG/WebP) atau PDF.', 'error');
+        return;
+      }
+      if (f.type === 'application/pdf' && f.size > 2 * 1024 * 1024) {
+        onNotify?.(`Ukuran PDF "${f.name}" melebihi batas 2 MB.`, 'error');
+        return;
+      }
+    }
+    setPendingReportFiles((prev) => {
+      const combined = [...prev, ...incoming];
+      if (combined.length > 3) {
+        onNotify?.('Maksimal 3 berkas/foto lampiran per laporan.', 'error');
+        return combined.slice(0, 3);
+      }
+      return combined;
+    });
+  };
+
+  const handleRemovePendingReportFile = (index) => {
+    setPendingReportFiles((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleOpenMyReportAttachment = async (path) => {
+    try {
+      await openReportAttachment(path);
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal membuka lampiran laporan.', 'error');
+    }
+  };
+
+  // Submit Resident Report (with Category-Specific Private Attachments)
   const handleSubmitReport = async (e) => {
     e.preventDefault();
+    setSubmittingReport(true);
+    const uploadedAttachments = [];
     try {
+      const catCfg =
+        REPORT_CATEGORY_CONFIG[reportForm.report_type] ||
+        REPORT_CATEGORY_CONFIG.tamu_menginap;
+
       if (!reportForm.subject.trim() || !reportForm.details.trim()) {
-        throw new Error('Judul dan uraian laporan wajib diisi.');
+        throw new Error('Judul ringkasan dan uraian detail laporan wajib diisi.');
       }
+      if (catCfg.requiredAttachment && pendingReportFiles.length === 0) {
+        throw new Error(
+          `Untuk kategori ${catCfg.shortLabel}, wajib melampirkan minimal 1 berkas (${catCfg.recommendedDocs}).`
+        );
+      }
+
+      for (const file of pendingReportFiles) {
+        const meta = await uploadReportAttachment(file, user.id, reportForm.report_type);
+        uploadedAttachments.push(meta);
+      }
+
       const { error } = await supabase.from('resident_reports').insert({
         user_id: user.id,
         household_id: household?.id || null,
@@ -821,21 +880,31 @@ export default function CitizenPortal({
           household?.house_code || profile?.requested_house_code || 'Alamat belum diisi',
         subject: reportForm.subject.trim(),
         details: reportForm.details.trim(),
-        start_date: reportForm.start_date || null,
-        end_date: reportForm.end_date || null,
+        start_date: catCfg.showDateRange ? reportForm.start_date || null : null,
+        end_date: catCfg.showDateRange ? reportForm.end_date || null : null,
+        attachments: uploadedAttachments,
       });
       if (error) throw error;
-      setReportForm({
-        report_type: 'tamu_menginap',
+      setReportForm((prev) => ({
+        ...prev,
         subject: '',
         details: '',
         start_date: '',
         end_date: '',
-      });
-      onNotify?.('Laporan berhasil dikirim secara privat ke Pengurus RT.', 'success');
+      }));
+      setPendingReportFiles([]);
+      onNotify?.(
+        'Laporan beserta lampiran berhasil dikirim secara privat ke Pengurus RT.',
+        'success'
+      );
       await loadPrivateData();
     } catch (err) {
+      if (uploadedAttachments.length > 0) {
+        await deleteReportAttachments(uploadedAttachments).catch(() => {});
+      }
       onNotify?.(err.message || 'Gagal mengirim laporan.', 'error');
+    } finally {
+      setSubmittingReport(false);
     }
   };
 
@@ -2687,150 +2756,413 @@ export default function CitizenPortal({
         );
       })()}
 
-      {/* TAB 4: LAPOR TAMU / WARGA BARU / ASPIRASI */}
-      {!loading && subTab === 'lapor' && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Lapor Tamu / Warga Baru & Pengaduan
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Sesuai ART Pasal 1 & 2, tamu menginap &gt;1×24 jam, warga baru (2×24 jam), dan
-              ART/tukang menginap wajib dilaporkan ke Pengurus RT.
-            </p>
+      {/* TAB 4: LAPOR TAMU / WARGA BARU / PENGADUAN & ASPIRASI (MODERN + LAMPIRAN DINAMIS) */}
+      {!loading && subTab === 'lapor' && (() => {
+        const catCfg =
+          REPORT_CATEGORY_CONFIG[reportForm.report_type] ||
+          REPORT_CATEGORY_CONFIG.tamu_menginap;
+        const reportInputCls =
+          'h-10 w-full rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 text-sm text-slate-800 transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-3 focus:ring-emerald-500/15';
 
-            <form onSubmit={handleSubmitReport} className="mt-4 space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Jenis Laporan *
-                </label>
-                <select
-                  value={reportForm.report_type}
-                  onChange={(e) =>
-                    setReportForm({ ...reportForm, report_type: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                >
-                  {Object.entries(REPORT_TYPE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Judul / Ringkasan *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={reportForm.subject}
-                  onChange={(e) => setReportForm({ ...reportForm, subject: e.target.value })}
-                  placeholder="Contoh: Tamu keluarga menginap 3 hari / Lampu jalan mati"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Tanggal Mulai (Opsional)
-                  </label>
-                  <input
-                    type="date"
-                    value={reportForm.start_date}
-                    onChange={(e) =>
-                      setReportForm({ ...reportForm, start_date: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
+        const categoryTiles = [
+          { key: 'tamu_menginap', icon: Users },
+          { key: 'warga_baru', icon: Home },
+          { key: 'pekerja_art', icon: Briefcase },
+          { key: 'warga_pindah', icon: ExternalLink },
+          { key: 'pengaduan', icon: AlertTriangle },
+          { key: 'aspirasi', icon: Sparkles },
+        ];
+
+        return (
+          <div className="grid items-start gap-6 lg:grid-cols-12">
+            {/* LEFT CARD: MODERN REPORT FORM */}
+            <div className="overflow-hidden rounded-2xl border border-emerald-200/80 bg-white shadow-sm lg:col-span-6">
+              {/* Symmetrical Emerald Header Band */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-5 py-3 text-white">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+                    <MessageSquareWarning className="h-4 w-4 text-emerald-200" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-extrabold tracking-wide">
+                      Lapor Tamu, Warga Baru &amp; Aspirasi
+                    </h2>
+                    <p className="text-[10.5px] text-emerald-100/90">
+                      Pelaksanaan wajib lapor ART Pasal 1 &amp; 2 serta pengaduan lingkungan
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Tanggal Selesai (Opsional)
-                  </label>
-                  <input
-                    type="date"
-                    value={reportForm.end_date}
-                    onChange={(e) =>
-                      setReportForm({ ...reportForm, end_date: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-50 ring-1 ring-white/25">
+                  <Lock className="h-2.5 w-2.5 text-emerald-200" />
+                  {catCfg.artRef}
+                </span>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Uraian Detail *
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  value={reportForm.details}
-                  onChange={(e) => setReportForm({ ...reportForm, details: e.target.value })}
-                  placeholder="Tuliskan nama tamu/pekerja, hubungan, jumlah orang, atau detail pengaduan/usulan Anda..."
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+
+              <form
+                onSubmit={handleSubmitReport}
+                className="divide-y divide-slate-100 p-5 sm:p-6"
               >
-                <Send className="h-4 w-4" />
-                Kirim Laporan Privat
-              </button>
-            </form>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Riwayat Laporan & Aspirasi Saya ({reports.length})
-            </h2>
-            <div className="mt-4 space-y-3">
-              {reports.length === 0 ? (
-                <p className="py-8 text-center text-sm text-slate-400">
-                  Belum ada laporan atau aspirasi yang Anda kirimkan.
-                </p>
-              ) : (
-                reports.map((r) => {
-                  const meta = REPORT_STATUS_META[r.status] || REPORT_STATUS_META.baru;
-                  return (
-                    <div key={r.id} className="rounded-2xl border border-slate-200 p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <span className="text-[11px] font-bold text-teal-700">
-                            {REPORT_TYPE_LABELS[r.report_type] || r.report_type}
-                          </span>
-                          <p className="font-bold text-slate-900">{r.subject}</p>
-                          <p className="text-xs text-slate-400">
-                            Dikirim {formatDate(r.created_at)}
-                            {r.start_date ? ` • Periode: ${formatDate(r.start_date)}` : ''}
-                            {r.end_date ? ` s.d. ${formatDate(r.end_date)}` : ''}
-                          </p>
-                        </div>
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${meta.badge}`}
-                        >
-                          {meta.label}
-                        </span>
-                      </div>
-                      <p className="mt-2 whitespace-pre-line text-sm text-slate-600">
-                        {r.details}
-                      </p>
-                      {r.admin_response && (
-                        <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900">
-                          <p className="font-bold">Tanggapan Pengurus RT:</p>
-                          <p className="mt-0.5">{r.admin_response}</p>
-                        </div>
-                      )}
+                {/* STEP 1: PILIH KATEGORI LAPORAN (6 MODERN ICON CARDS) */}
+                <div className="space-y-3 pb-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                        1
+                      </span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                        Pilih Jenis Laporan <span className="text-rose-500">*</span>
+                      </h3>
                     </div>
-                  );
-                })
-              )}
+                    <span className="text-[10.5px] text-slate-400">Ketuk kategori</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {categoryTiles.map(({ key, icon: Icon }) => {
+                      const cfg = REPORT_CATEGORY_CONFIG[key];
+                      const active = reportForm.report_type === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setReportForm((prev) => ({ ...prev, report_type: key }))
+                          }
+                          className={`group flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition ${
+                            active
+                              ? 'border-emerald-600 bg-emerald-50/90 text-emerald-950 shadow-2xs ring-2 ring-emerald-500/15'
+                              : 'border-slate-200 bg-slate-50/50 text-slate-700 hover:border-emerald-300 hover:bg-white'
+                          }`}
+                        >
+                          <div className="flex w-full items-center justify-between gap-1">
+                            <span
+                              className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                                active
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'bg-white text-emerald-700 ring-1 ring-slate-200 group-hover:bg-emerald-50'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                            </span>
+                            {cfg.requiredAttachment && (
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                                  active
+                                    ? 'bg-amber-200/80 text-amber-950'
+                                    : 'bg-slate-200/70 text-slate-600'
+                                }`}
+                              >
+                                +ID
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-xs font-extrabold leading-tight">
+                              {cfg.shortLabel}
+                            </p>
+                            <p className="mt-0.5 text-[10px] text-slate-500">{cfg.subHint}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* STEP 2: RINGKASAN, PERIODE & URAIAN */}
+                <div className="space-y-3.5 py-5">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                      2
+                    </span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                      Detail {catCfg.shortLabel}
+                    </h3>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-600">
+                      Judul / Ringkasan <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={reportForm.subject}
+                      onChange={(e) =>
+                        setReportForm({ ...reportForm, subject: e.target.value })
+                      }
+                      placeholder={catCfg.subjectPlaceholder}
+                      className={reportInputCls}
+                    />
+                  </div>
+
+                  {catCfg.showDateRange && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          {catCfg.startLabel}
+                        </label>
+                        <input
+                          type="date"
+                          value={reportForm.start_date}
+                          onChange={(e) =>
+                            setReportForm({ ...reportForm, start_date: e.target.value })
+                          }
+                          className={reportInputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">
+                          {catCfg.endLabel || 'Tanggal Selesai (Opsional)'}
+                        </label>
+                        <input
+                          type="date"
+                          value={reportForm.end_date}
+                          onChange={(e) =>
+                            setReportForm({ ...reportForm, end_date: e.target.value })
+                          }
+                          className={reportInputCls}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-600">
+                      Uraian Lengkap <span className="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      value={reportForm.details}
+                      onChange={(e) =>
+                        setReportForm({ ...reportForm, details: e.target.value })
+                      }
+                      placeholder={catCfg.detailsPlaceholder}
+                      className="w-full rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 py-2.5 text-sm text-slate-800 transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-3 focus:ring-emerald-500/15"
+                    />
+                  </div>
+                </div>
+
+                {/* STEP 3: LAMPIRAN DOKUMEN RELEVAN (PRIVAT & TERENKRIPSI) */}
+                <div className="space-y-3 py-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] font-extrabold text-white">
+                        3
+                      </span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                        Lampiran Dokumen / Foto
+                      </h3>
+                    </div>
+
+                    {catCfg.requiredAttachment ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
+                        <AlertTriangle className="h-3 w-3 text-amber-600" />
+                        Wajib min. 1 foto/berkas *
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                        <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                        Disarankan / Opsional
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Calm Info Strip */}
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-slate-600">
+                    <p>
+                      <strong className="text-slate-800">Berkas relevan:</strong>{' '}
+                      {catCfg.recommendedDocs}.
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      <Lock className="mr-1 inline h-3 w-3 text-emerald-600" />
+                      {catCfg.privacyNote}.
+                    </p>
+                  </div>
+
+                  {/* Staged Files */}
+                  {pendingReportFiles.length > 0 && (
+                    <div className="space-y-1.5">
+                      {pendingReportFiles.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/40 px-3.5 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Paperclip className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            <span className="truncate font-semibold text-slate-800">
+                              {f.name}
+                            </span>
+                            <span className="shrink-0 text-[10.5px] text-slate-400">
+                              ({Math.max(1, Math.round(f.size / 1024))} KB)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePendingReportFile(idx)}
+                            className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            title="Hapus lampiran"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Modern Dropzone */}
+                  {pendingReportFiles.length < 3 && (
+                    <label className="group flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 transition hover:border-emerald-500 hover:bg-emerald-50/30">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 transition group-hover:bg-emerald-600 group-hover:text-white">
+                        <Upload className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-800 group-hover:text-emerald-900">
+                          {pendingReportFiles.length === 0
+                            ? 'Ambil Foto Kamera / Pilih Berkas Lampiran'
+                            : `+ Tambah Berkas Lainnya (${pendingReportFiles.length}/3)`}
+                        </p>
+                        <p className="truncate text-[10.5px] text-slate-500">
+                          JPG, PNG, atau PDF (maks. 3 file) • Foto HP otomatis dikompres &amp;
+                          terenkripsi privat
+                        </p>
+                      </div>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleAddReportFiles(e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* SUBMIT BUTTON */}
+                <div className="pt-5">
+                  <button
+                    type="submit"
+                    disabled={submittingReport}
+                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 text-sm font-bold text-white shadow-md shadow-emerald-900/15 transition hover:from-emerald-800 hover:to-teal-800 disabled:opacity-60"
+                  >
+                    <Send className="h-4 w-4" />
+                    {submittingReport
+                      ? 'Mengirim Laporan & Mengunggah Lampiran...'
+                      : `Kirim ${catCfg.shortLabel} Secara Privat`}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* RIGHT CARD: MODERN REPORT HISTORY */}
+            <div className="overflow-hidden rounded-2xl border border-emerald-200/80 bg-white shadow-sm lg:col-span-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-5 py-3 text-white">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+                    <ShieldCheck className="h-4 w-4 text-emerald-200" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-extrabold tracking-wide">
+                      Riwayat Laporan &amp; Tanggapan Pengurus
+                    </h2>
+                    <p className="text-[10.5px] text-emerald-100/90">
+                      Pantau tindak lanjut laporan dan aspirasi Anda secara privat
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-50 ring-1 ring-white/25">
+                  {reports.length} Laporan
+                </span>
+              </div>
+
+              <div className="p-5 sm:p-6">
+                {reports.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 py-12 text-center">
+                    <MessageSquareWarning className="mx-auto h-8 w-8 text-slate-300" />
+                    <p className="mt-2 text-sm font-semibold text-slate-500">
+                      Belum ada laporan atau aspirasi
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Laporan wajib lapor tamu, warga baru, maupun saran Anda akan tampil di sini.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    {reports.map((r) => {
+                      const meta = REPORT_STATUS_META[r.status] || REPORT_STATUS_META.baru;
+                      return (
+                        <div
+                          key={r.id}
+                          className="rounded-2xl border border-slate-200/90 bg-slate-50/40 p-4 transition hover:border-emerald-200 hover:bg-white"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <span className="inline-flex rounded-md bg-teal-50 px-2 py-0.5 text-[10.5px] font-extrabold text-teal-800 ring-1 ring-teal-200/70">
+                                {REPORT_TYPE_LABELS[r.report_type] || r.report_type}
+                              </span>
+                              <p className="mt-1.5 text-sm font-extrabold text-slate-900">
+                                {r.subject}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-400">
+                                Dikirim {formatDate(r.created_at)}
+                                {r.start_date ? ` • Periode: ${formatDate(r.start_date)}` : ''}
+                                {r.end_date ? ` s.d. ${formatDate(r.end_date)}` : ''}
+                              </p>
+                            </div>
+                            <span
+                              className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badge}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </div>
+
+                          <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-slate-600">
+                            {r.details}
+                          </p>
+
+                          {/* Lampiran Laporan Saya */}
+                          {Array.isArray(r.attachments) && r.attachments.length > 0 && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10.5px] font-bold text-slate-400">
+                                Lampiran:
+                              </span>
+                              {r.attachments.map((att, idx) => (
+                                <button
+                                  key={att.path || idx}
+                                  type="button"
+                                  onClick={() => handleOpenMyReportAttachment(att.path)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-50"
+                                >
+                                  <Paperclip className="h-3 w-3 shrink-0 text-sky-600" />
+                                  <span className="max-w-[160px] truncate">
+                                    {att.label || `Lampiran ${idx + 1}`}
+                                  </span>
+                                  <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {r.admin_response && (
+                            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-950">
+                              <p className="font-extrabold text-emerald-800">
+                                Tanggapan Pengurus RT:
+                              </p>
+                              <p className="mt-0.5 leading-relaxed">{r.admin_response}</p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Tambah / Edit Anggota Keluarga (Berlabel Jelas & Lega) */}
       {memberModalOpen && (

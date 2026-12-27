@@ -968,3 +968,150 @@ export async function deleteLetterAttachments(attachments = []) {
   if (paths.length === 0) return;
   await supabase.storage.from(LETTER_ATTACHMENT_BUCKET).remove(paths);
 }
+
+// =====================================================================
+// PRIVATE SUPPORTING DOCUMENT HELPERS FOR RESIDENT REPORTS
+// (Bucket: report-attachments, Path: <user_id>/<report_type>/<file>)
+// =====================================================================
+
+const REPORT_ATTACHMENT_BUCKET = 'report-attachments';
+
+export const REPORT_CATEGORY_CONFIG = {
+  tamu_menginap: {
+    key: 'tamu_menginap',
+    shortLabel: 'Tamu Menginap',
+    subHint: '> 1×24 Jam',
+    artRef: 'ART Pasal 2',
+    showDateRange: true,
+    startLabel: 'Tanggal Tiba',
+    endLabel: 'Perkiraan Pulang',
+    subjectPlaceholder: 'Contoh: Tamu keluarga (orang tua) menginap 3 hari',
+    detailsPlaceholder:
+      'Tuliskan nama lengkap tamu, hubungan keluarga/kerabat, jumlah orang, dan asal daerah...',
+    requiredAttachment: true,
+    recommendedDocs: 'Foto KTP / Kartu Identitas Tamu yang menginap',
+    privacyNote: 'Privat • Hanya diakses Anda, Ketua RT & Sekretaris RT',
+  },
+  warga_baru: {
+    key: 'warga_baru',
+    shortLabel: 'Warga Baru',
+    subHint: 'Wajib Lapor 2×24 Jam',
+    artRef: 'ART Pasal 1',
+    showDateRange: true,
+    startLabel: 'Tgl. Mulai Menempati',
+    endLabel: 'Akhir Sewa (Jika Kontrak)',
+    subjectPlaceholder: 'Contoh: Lapor Warga Baru / Penghuni Kontrak Blok F/08',
+    detailsPlaceholder:
+      'Tuliskan nama Kepala Keluarga, status hunian (Pemilik/Pengontrak), jumlah penghuni, dan nomor HP aktif...',
+    requiredAttachment: true,
+    recommendedDocs: 'Foto KK & KTP (+ bukti perjanjian sewa bila mengontrak)',
+    privacyNote: 'Privat • Hanya diakses Anda, Ketua RT & Sekretaris RT',
+  },
+  pekerja_art: {
+    key: 'pekerja_art',
+    shortLabel: 'ART / Tukang',
+    subHint: 'Menginap / Renovasi',
+    artRef: 'ART Pasal 2',
+    showDateRange: true,
+    startLabel: 'Tanggal Mulai',
+    endLabel: 'Perkiraan Selesai',
+    subjectPlaceholder: 'Contoh: ART menginap baru / 2 Tukang renovasi atap',
+    detailsPlaceholder:
+      'Tuliskan nama pekerja/ART/kepala tukang, jumlah pekerja, jenis pekerjaan, dan jam kerja...',
+    requiredAttachment: true,
+    recommendedDocs: 'Foto KTP ART / Pekerja / Kepala Tukang',
+    privacyNote: 'Privat • Hanya diakses Anda, Ketua RT & Sekretaris RT',
+  },
+  warga_pindah: {
+    key: 'warga_pindah',
+    shortLabel: 'Rencana Pindah',
+    subHint: 'Mutasi Keluar',
+    artRef: 'ART Pasal 1',
+    showDateRange: true,
+    startLabel: 'Rencana Tgl. Pindah',
+    endLabel: 'Selesai Serah Terima (Ops.)',
+    subjectPlaceholder: 'Contoh: Rencana pindah domisili keluarga Blok E/05',
+    detailsPlaceholder:
+      'Tuliskan siapa saja anggota keluarga yang pindah, tujuan alamat baru (kota), dan status rumah selanjutnya (kosong/disewakan/dijual)...',
+    requiredAttachment: false,
+    recommendedDocs: 'Foto KK / Surat Pindah (opsional untuk rekap mutasi penduduk)',
+    privacyNote: 'Privat • Hanya diakses Anda, Ketua RT & Sekretaris RT',
+  },
+  pengaduan: {
+    key: 'pengaduan',
+    shortLabel: 'Pengaduan',
+    subHint: 'Fasilitas / Keamanan',
+    artRef: 'Layanan Warga',
+    showDateRange: false,
+    startLabel: 'Tanggal Kejadian',
+    endLabel: '',
+    subjectPlaceholder: 'Contoh: Lampu PJU depan Blok F/10 mati / Got tersumbat',
+    detailsPlaceholder:
+      'Jelaskan titik lokasi yang tepat, kronologi atau kondisi saat ini, dan tingkat urgensinya...',
+    requiredAttachment: false,
+    recommendedDocs: 'Foto kondisi di lokasi (mempercepat penanganan pengurus)',
+    privacyNote: 'Ditinjau Pengurus RT & Seksi Kegiatan terkait',
+  },
+  aspirasi: {
+    key: 'aspirasi',
+    shortLabel: 'Aspirasi / Usulan',
+    subHint: 'Saran & Program RT',
+    artRef: 'Partisipasi Warga',
+    showDateRange: false,
+    startLabel: '',
+    endLabel: '',
+    subjectPlaceholder: 'Contoh: Usulan kerja bakti pembersihan selokan / lomba 17-an',
+    detailsPlaceholder:
+      'Sampaikan ide, usulan program, atau saran perbaikan lingkungan RT 003 / RW 06...',
+    requiredAttachment: false,
+    recommendedDocs: 'Foto ilustrasi / dokumen usulan singkat (opsional)',
+    privacyNote: 'Ditinjau Pengurus RT & Seksi Kegiatan terkait',
+  },
+};
+
+export async function uploadReportAttachment(file, userId, reportType) {
+  if (!userId) throw new Error('Sesi login tidak ditemukan.');
+  const safeType = REPORT_CATEGORY_CONFIG[reportType]?.key || 'pengaduan';
+  const processed = await compressImageForAttachment(file);
+  const cleanName = processed.name
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 60);
+  const storagePath = `${userId}/${safeType}/${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}-${cleanName}`;
+
+  const { error } = await supabase.storage
+    .from(REPORT_ATTACHMENT_BUCKET)
+    .upload(storagePath, processed, {
+      cacheControl: '3600',
+      upsert: true,
+      contentType: processed.type,
+    });
+  if (error) throw error;
+
+  return {
+    path: storagePath,
+    label: file.name,
+    mime: processed.type,
+    size: processed.size,
+    uploaded_at: new Date().toISOString(),
+  };
+}
+
+export async function openReportAttachment(path) {
+  if (!path) throw new Error('Path lampiran kosong.');
+  const { data, error } = await supabase.storage
+    .from(REPORT_ATTACHMENT_BUCKET)
+    .createSignedUrl(path, 600);
+  if (error) throw error;
+  if (!data?.signedUrl) throw new Error('Gagal membuat tautan aman lampiran.');
+  window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+}
+
+export async function deleteReportAttachments(attachments = []) {
+  const paths = (attachments || []).map((a) => a?.path).filter(Boolean);
+  if (paths.length === 0) return;
+  await supabase.storage.from(REPORT_ATTACHMENT_BUCKET).remove(paths);
+}

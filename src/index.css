@@ -64,15 +64,42 @@
 }
 
 /* Signature Colorful 3-stop gradients (Sunset Orange -> Berry Magenta -> Royal Violet) */
+:root[data-theme="colorful"] body {
+  background-color: #faf7fa;
+  background-image:
+    radial-gradient(circle at 8% 4%, rgba(253, 209, 165, 0.38) 0%, transparent 34%),
+    radial-gradient(circle at 92% 10%, rgba(223, 197, 243, 0.42) 0%, transparent 36%),
+    radial-gradient(circle at 50% 96%, rgba(246, 196, 217, 0.28) 0%, transparent 40%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="colorful"] .site-top-bar {
+  background-image: linear-gradient(90deg, #e05324 0%, #c12f68 38%, #6d34b8 74%, #3f57d6 100%) !important;
+}
+
 :root[data-theme="colorful"] [class*="from-emerald-800"][class*="via-teal-800"],
 :root[data-theme="colorful"] [class*="from-emerald-900"][class*="via-teal-800"] {
-  background-image: linear-gradient(122deg, #d95326 0%, #b32d68 52%, #6334b5 100%) !important;
+  background-image: linear-gradient(122deg, #df5425 0%, #b52c68 50%, #6334b5 100%) !important;
+  box-shadow: 0 14px 32px -12px rgba(179, 45, 104, 0.34);
 }
 
 :root[data-theme="colorful"] [class*="from-emerald-600"][class*="to-teal-700"],
 :root[data-theme="colorful"] [class*="from-emerald-700"][class*="to-teal-700"],
 :root[data-theme="colorful"] [class*="from-emerald-600"][class*="to-teal-600"] {
-  background-image: linear-gradient(130deg, #5e35b1 0%, #a52866 62%, #d44d28 100%) !important;
+  background-image: linear-gradient(130deg, #5e35b1 0%, #a82868 58%, #dc5226 100%) !important;
+  box-shadow: 0 8px 20px -6px rgba(168, 40, 104, 0.34);
+}
+
+:root[data-theme="colorful"] [class*="from-emerald-600"][class*="to-teal-700"]:hover,
+:root[data-theme="colorful"] [class*="from-emerald-700"][class*="to-teal-700"]:hover,
+:root[data-theme="colorful"] [class*="from-emerald-600"][class*="to-teal-600"]:hover {
+  filter: brightness(1.06);
+}
+
+:root[data-theme="colorful"] main > div > .bg-white,
+:root[data-theme="colorful"] main .rounded-2xl.bg-white,
+:root[data-theme="colorful"] main .rounded-3xl.bg-white {
+  box-shadow: 0 6px 24px -10px rgba(90, 38, 143, 0.1), 0 1px 3px rgba(90, 38, 143, 0.05);
 }
 
 :root[data-theme="sage_coastal"] {

@@ -51,7 +51,8 @@ export default function Navbar({
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-emerald-100 bg-white/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-emerald-100 bg-white/92 backdrop-blur-md">
+        <div className="site-top-bar h-[3px] w-full bg-gradient-to-r from-emerald-600 via-teal-500 to-emerald-700" />
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
           {/* Brand */}
           <button

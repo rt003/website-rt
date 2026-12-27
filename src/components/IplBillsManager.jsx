@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
@@ -15,6 +15,11 @@ import {
   CalendarRange,
   FileImage,
   ExternalLink,
+  QrCode,
+  Upload,
+  Building2,
+  Lock,
+  Receipt,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -25,7 +30,12 @@ import {
   formatWhatsAppLink,
 } from '../utils/format';
 import { IPL_PAYER_LABELS } from '../utils/residents';
-import { openIplPaymentProof } from '../utils/payment';
+import {
+  getSignedQrisImageUrl,
+  openIplPaymentProof,
+  removeOfficialQrisImage,
+  uploadOfficialQrisImage,
+} from '../utils/payment';
 
 function addMonthsToPeriod(periodStr, offsetMonths) {
   const [y, m] = periodStr.split('-').map(Number);
@@ -43,10 +53,143 @@ export default function IplBillsManager({
   onReloadAll,
   onNotify,
 }) {
+  const [innerTab, setInnerTab] = useState('tagihan');
   const [bulkPeriod, setBulkPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [search, setSearch] = useState('');
   const [periodFilter, setPeriodFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+
+  // Private Payment Channel Config (Bank Account & Official QRIS — verified RT 003 only)
+  const canManagePaymentChannel = Boolean(perms.canEditBankInfo || perms.canEditRtProfile);
+  const [paymentForm, setPaymentForm] = useState({
+    bank_name: '',
+    account_number: '',
+    account_holder: '',
+    qris_image_path: null,
+    qris_merchant_name: 'Kas RT 003 / RW 06 Taman Cipondoh Permai',
+    payment_instructions: '',
+  });
+  const [qrisPreviewUrl, setQrisPreviewUrl] = useState(null);
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [uploadingQris, setUploadingQris] = useState(false);
+
+  const loadPaymentChannel = useCallback(async () => {
+    if (!canManagePaymentChannel) return;
+    try {
+      const { data } = await supabase
+        .from('rt_payment_channels')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+      if (data) {
+        setPaymentForm({
+          bank_name: data.bank_name || '',
+          account_number: data.account_number || '',
+          account_holder: data.account_holder || '',
+          qris_image_path: data.qris_image_path || null,
+          qris_merchant_name:
+            data.qris_merchant_name || 'Kas RT 003 / RW 06 Taman Cipondoh Permai',
+          payment_instructions: data.payment_instructions || '',
+        });
+        if (data.qris_image_path) {
+          getSignedQrisImageUrl(data.qris_image_path)
+            .then((u) => setQrisPreviewUrl(u))
+            .catch(() => setQrisPreviewUrl(null));
+        } else {
+          setQrisPreviewUrl(null);
+        }
+      }
+    } catch {
+      // ignore initial load error
+    }
+  }, [canManagePaymentChannel]);
+
+  useEffect(() => {
+    loadPaymentChannel();
+  }, [loadPaymentChannel]);
+
+  const handleSavePaymentChannel = async (e) => {
+    e.preventDefault();
+    setSavingPayment(true);
+    try {
+      const { error } = await supabase.from('rt_payment_channels').upsert(
+        {
+          id: 1,
+          bank_name: paymentForm.bank_name.trim(),
+          account_number: paymentForm.account_number.trim(),
+          account_holder: paymentForm.account_holder.trim(),
+          qris_merchant_name:
+            paymentForm.qris_merchant_name.trim() ||
+            'Kas RT 003 / RW 06 Taman Cipondoh Permai',
+          payment_instructions: paymentForm.payment_instructions.trim(),
+          qris_image_path: paymentForm.qris_image_path || null,
+          updated_by: user?.id || null,
+        },
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+      onNotify?.(
+        'Info Rekening Kas & QRIS resmi (privat warga RT 003) berhasil diperbarui.',
+        'success'
+      );
+      await loadPaymentChannel();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menyimpan info rekening & QRIS.', 'error');
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  const handleUploadQrisFile = async (file) => {
+    if (!file) return;
+    setUploadingQris(true);
+    try {
+      const oldPath = paymentForm.qris_image_path;
+      const newPath = await uploadOfficialQrisImage(file);
+      const { error } = await supabase.from('rt_payment_channels').upsert(
+        {
+          id: 1,
+          qris_image_path: newPath,
+          updated_by: user?.id || null,
+        },
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+      if (oldPath && oldPath !== newPath) {
+        await removeOfficialQrisImage(oldPath).catch(() => {});
+      }
+      const signed = await getSignedQrisImageUrl(newPath);
+      setPaymentForm((prev) => ({ ...prev, qris_image_path: newPath }));
+      setQrisPreviewUrl(signed);
+      onNotify?.(
+        'Gambar QRIS resmi RT 003 berhasil diunggah secara privat (khusus warga terverifikasi).',
+        'success'
+      );
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengunggah gambar QRIS.', 'error');
+    } finally {
+      setUploadingQris(false);
+    }
+  };
+
+  const handleRemoveQrisFile = async () => {
+    if (!paymentForm.qris_image_path) return;
+    if (!window.confirm('Hapus gambar QRIS resmi dari Portal Warga?')) return;
+    try {
+      const oldPath = paymentForm.qris_image_path;
+      const { error } = await supabase
+        .from('rt_payment_channels')
+        .update({ qris_image_path: null, updated_by: user?.id || null })
+        .eq('id', 1);
+      if (error) throw error;
+      await removeOfficialQrisImage(oldPath).catch(() => {});
+      setPaymentForm((prev) => ({ ...prev, qris_image_path: null }));
+      setQrisPreviewUrl(null);
+      onNotify?.('Gambar QRIS berhasil dihapus.', 'success');
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal menghapus gambar QRIS.', 'error');
+    }
+  };
 
   // Edit Bill Modal
   const [editingBill, setEditingBill] = useState(null);
@@ -396,6 +539,246 @@ export default function IplBillsManager({
 
   return (
     <div className="space-y-5">
+      {/* Sub-tab Pill Navigation: Tagihan IPL | Rekening Kas & QRIS */}
+      {canManagePaymentChannel && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs">
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setInnerTab('tagihan')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                innerTab === 'tagihan'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-900'
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              Daftar &amp; Verifikasi Tagihan IPL ({bills.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setInnerTab('rekening')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                innerTab === 'rekening'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-900'
+              }`}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              Rekening Kas &amp; QRIS Resmi
+              {paymentForm.account_number && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                    innerTab === 'rekening'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  Aktif
+                </span>
+              )}
+            </button>
+          </div>
+          <span className="hidden px-2 text-[11px] font-medium text-slate-400 sm:inline">
+            Rekening &amp; QRIS tampil privat di Portal Warga → Iuran IPL Saya
+          </span>
+        </div>
+      )}
+
+      {/* SUBTAB B: PENGATURAN REKENING KAS & QRIS RESMI */}
+      {innerTab === 'rekening' && canManagePaymentChannel && (
+        <form
+          onSubmit={handleSavePaymentChannel}
+          className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-900 via-teal-800 to-emerald-900 px-6 py-3.5 text-white">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+                <QrCode className="h-4 w-4 text-emerald-200" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold">
+                  Pengaturan Rekening Kas &amp; QRIS Resmi RT 003
+                </h2>
+                <p className="text-[11px] text-emerald-100/90">
+                  Tampil khusus di Portal Warga → Iuran IPL Saya bagi warga RT 003 yang sudah
+                  login &amp; terverifikasi (tidak terbuka ke publik).
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-50 ring-1 ring-white/25">
+              <Lock className="h-2.5 w-2.5 text-emerald-200" />
+              Privat Warga RT 003
+            </span>
+          </div>
+
+          <div className="grid gap-6 p-6 lg:grid-cols-12">
+            {/* Left: Bank Transfer Fields */}
+            <div className="space-y-3.5 lg:col-span-7">
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+                    <Building2 className="h-3.5 w-3.5 text-emerald-600" />
+                    Nama Bank
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentForm.bank_name}
+                    onChange={(e) =>
+                      setPaymentForm({ ...paymentForm, bank_name: e.target.value })
+                    }
+                    placeholder="Contoh: Bank BJB / Bank BCA / Mandiri"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Nomor Rekening Kas RT
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentForm.account_number}
+                    onChange={(e) =>
+                      setPaymentForm({ ...paymentForm, account_number: e.target.value })
+                    }
+                    placeholder="Contoh: 0157337327100"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm font-bold text-emerald-900 focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Atas Nama Rekening
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentForm.account_holder}
+                    onChange={(e) =>
+                      setPaymentForm({ ...paymentForm, account_holder: e.target.value })
+                    }
+                    placeholder="Contoh: Danial Rizqy Fadilah / Kas RT 003"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Nama Merchant / Label QRIS
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentForm.qris_merchant_name}
+                    onChange={(e) =>
+                      setPaymentForm({
+                        ...paymentForm,
+                        qris_merchant_name: e.target.value,
+                      })
+                    }
+                    placeholder="RT 003 / RW 06 Cipondoh Permai"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Petunjuk / Catatan Mekanisme Pembayaran
+                </label>
+                <textarea
+                  rows={3}
+                  value={paymentForm.payment_instructions}
+                  onChange={(e) =>
+                    setPaymentForm({
+                      ...paymentForm,
+                      payment_instructions: e.target.value,
+                    })
+                  }
+                  placeholder="Contoh: Jatuh tempo tgl 25 setiap bulan. Warga diperkenankan membayar rapel di muka & melampirkan bukti transfer di Portal Warga."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPayment}
+                className="rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:from-emerald-800 hover:to-teal-800 disabled:opacity-60"
+              >
+                {savingPayment
+                  ? 'Menyimpan...'
+                  : 'Simpan Rekening & Petunjuk Pembayaran'}
+              </button>
+            </div>
+
+            {/* Right: Private QRIS Uploader & Preview */}
+            <div className="flex flex-col justify-between rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4 lg:col-span-5">
+              <div>
+                <p className="text-xs font-extrabold text-emerald-950">
+                  Gambar QRIS Resmi RT 003
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Unggah gambar kode QRIS resmi (JPG/PNG/WebP maks. 2 MB). Warga terverifikasi
+                  bisa langsung scan atau simpan ke galeri HP.
+                </p>
+
+                <div className="mt-3 flex min-h-[180px] items-center justify-center rounded-xl border border-dashed border-emerald-200 bg-white p-3">
+                  {qrisPreviewUrl ? (
+                    <img
+                      src={qrisPreviewUrl}
+                      alt="Pratinjau QRIS Resmi RT 003"
+                      className="max-h-52 w-auto rounded-lg object-contain"
+                    />
+                  ) : (
+                    <div className="text-center text-slate-400">
+                      <QrCode className="mx-auto h-10 w-10 text-slate-300" />
+                      <p className="mt-1.5 text-xs font-semibold">
+                        Belum ada gambar QRIS diunggah
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 px-3 py-2 text-xs font-bold text-white hover:opacity-95">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>
+                    {uploadingQris
+                      ? 'Mengunggah...'
+                      : qrisPreviewUrl
+                      ? 'Ganti Gambar QRIS'
+                      : 'Unggah Gambar QRIS'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadQrisFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {paymentForm.qris_image_path && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveQrisFile}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* SUBTAB A: KPI & DAFTAR TAGIHAN IPL */}
+      {innerTab === 'tagihan' && (
+      <>
       {/* KPI Collectibility Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-2xs">
@@ -893,6 +1276,8 @@ export default function IplBillsManager({
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* ===================================================================
           MODAL: EDIT TAGIHAN IPL (TERMASUK BATALKAN LUNAS & UBAH METODE)

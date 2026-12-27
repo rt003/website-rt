@@ -845,6 +845,7 @@ export default function AdminPanel({
       {subTab === 'layanan' && (perms.canManageLetters || perms.canManageActivityReports) && (
         <SecretariatManager
           user={user}
+          profile={profile}
           perms={perms}
           rtProfile={rtProfile}
           officials={officials}

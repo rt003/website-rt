@@ -28,6 +28,8 @@ import {
   Eye,
   EyeOff,
   Paperclip,
+  ThumbsUp,
+  RotateCcw,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -39,6 +41,7 @@ import {
   REPORT_TYPE_LABELS,
   defaultTariffForOccupancy,
   formatDate,
+  formatDateTime,
   formatPeriodMonth,
   formatRupiah,
 } from '../utils/format';
@@ -166,6 +169,9 @@ export default function CitizenPortal({
   });
   const [pendingReportFiles, setPendingReportFiles] = useState([]);
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [followUpReportId, setFollowUpReportId] = useState(null);
+  const [followUpNote, setFollowUpNote] = useState('');
+  const [savingFeedbackId, setSavingFeedbackId] = useState(null);
 
   const loadPrivateData = useCallback(async () => {
     if (!user) return;
@@ -844,6 +850,36 @@ export default function CitizenPortal({
       await openReportAttachment(path);
     } catch (err) {
       onNotify?.(err.message || 'Gagal membuka lampiran laporan.', 'error');
+    }
+  };
+
+  const handleCitizenReportFeedback = async (reportId, feedbackStatus, note = '') => {
+    setSavingFeedbackId(reportId);
+    try {
+      if (feedbackStatus === 'perlu_tindak_lanjut' && !note.trim()) {
+        throw new Error('Mohon tuliskan catatan singkat mengenai tindak lanjut yang diperlukan.');
+      }
+      const { error } = await supabase
+        .from('resident_reports')
+        .update({
+          citizen_feedback_status: feedbackStatus,
+          citizen_feedback_note: note.trim() || null,
+        })
+        .eq('id', reportId);
+      if (error) throw error;
+      setFollowUpReportId(null);
+      setFollowUpNote('');
+      onNotify?.(
+        feedbackStatus === 'sesuai'
+          ? 'Terima kasih atas konfirmasi Anda!'
+          : 'Catatan tindak lanjut berhasil dikirim dan status dibuka kembali untuk Pengurus RT.',
+        'success'
+      );
+      await loadPrivateData();
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal mengirim konfirmasi laporan.', 'error');
+    } finally {
+      setSavingFeedbackId(null);
     }
   };
 
@@ -3092,6 +3128,14 @@ export default function CitizenPortal({
                   <div className="space-y-3.5">
                     {reports.map((r) => {
                       const meta = REPORT_STATUS_META[r.status] || REPORT_STATUS_META.baru;
+                      const currentStep = meta.step || 1;
+                      const reportSteps = [
+                        { num: 1, label: 'Diterima Sistem' },
+                        { num: 2, label: 'Dibaca & Ditinjau' },
+                        { num: 3, label: 'Selesai' },
+                      ];
+                      const isEditingFollowUp = followUpReportId === r.id;
+
                       return (
                         <div
                           key={r.id}
@@ -3116,6 +3160,29 @@ export default function CitizenPortal({
                             >
                               {meta.label}
                             </span>
+                          </div>
+
+                          {/* 3-Stage Progress Tracker */}
+                          <div className="mt-3 grid grid-cols-3 gap-1.5">
+                            {reportSteps.map((st) => {
+                              const reached = currentStep >= st.num;
+                              return (
+                                <div key={st.num} className="space-y-1">
+                                  <div
+                                    className={`h-1.5 rounded-full ${
+                                      reached ? 'bg-emerald-600' : 'bg-slate-200'
+                                    }`}
+                                  />
+                                  <p
+                                    className={`text-center text-[10px] font-bold ${
+                                      reached ? 'text-emerald-800' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {st.label}
+                                  </p>
+                                </div>
+                              );
+                            })}
                           </div>
 
                           <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-slate-600">
@@ -3145,13 +3212,106 @@ export default function CitizenPortal({
                             </div>
                           )}
 
-                          {r.admin_response && (
+                          {/* Official Response Card with Handler Role & Timestamp */}
+                          {r.admin_response ? (
                             <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-950">
-                              <p className="font-extrabold text-emerald-800">
-                                Tanggapan Pengurus RT:
+                              <div className="flex flex-wrap items-center justify-between gap-1">
+                                <p className="font-extrabold text-emerald-900">
+                                  Tanggapan{' '}
+                                  {r.responded_by_role || 'Pengurus RT'}
+                                  {r.responded_by_name ? ` (${r.responded_by_name})` : ''}
+                                </p>
+                                {r.responded_at && (
+                                  <span className="text-[10px] font-semibold text-emerald-700/90">
+                                    {formatDateTime(r.responded_at)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                {r.admin_response}
                               </p>
-                              <p className="mt-0.5 leading-relaxed">{r.admin_response}</p>
                             </div>
+                          ) : (
+                            <div className="mt-3 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-[11.5px] text-slate-600">
+                              {meta.citizenHint}
+                            </div>
+                          )}
+
+                          {/* Citizen Follow-Up Note Badge (if re-opened) */}
+                          {r.citizen_feedback_status === 'perlu_tindak_lanjut' &&
+                            r.citizen_feedback_note && (
+                              <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11.5px] text-amber-950">
+                                <p className="font-bold text-amber-900">
+                                  Catatan Tindak Lanjut Anda:
+                                </p>
+                                <p className="mt-0.5">{r.citizen_feedback_note}</p>
+                              </div>
+                            )}
+
+                          {/* Citizen Completion Confirmation (when status = selesai) */}
+                          {r.citizen_feedback_status === 'sesuai' ? (
+                            <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-100/80 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                              <ThumbsUp className="h-3 w-3 text-emerald-700" />
+                              Dikonfirmasi Anda: Terima Kasih / Sudah Sesuai
+                            </div>
+                          ) : (
+                            r.status === 'selesai' && (
+                              <div className="mt-3 space-y-2 border-t border-slate-200/70 pt-2.5">
+                                <p className="text-[11px] font-semibold text-slate-500">
+                                  Apakah laporan ini sudah tertangani dengan baik?
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={savingFeedbackId === r.id}
+                                    onClick={() =>
+                                      handleCitizenReportFeedback(r.id, 'sesuai')
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
+                                  >
+                                    <ThumbsUp className="h-3.5 w-3.5" />
+                                    Terima Kasih / Sudah Sesuai
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFollowUpReportId(isEditingFollowUp ? null : r.id);
+                                      setFollowUpNote('');
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    Perlu Tindak Lanjut Lagi
+                                  </button>
+                                </div>
+
+                                {isEditingFollowUp && (
+                                  <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                                    <input
+                                      type="text"
+                                      value={followUpNote}
+                                      onChange={(e) => setFollowUpNote(e.target.value)}
+                                      placeholder="Tuliskan singkat kondisi lapangan yang masih perlu ditangani..."
+                                      className="h-9 flex-1 rounded-xl border border-amber-300 bg-white px-3 text-xs focus:border-amber-500 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={savingFeedbackId === r.id}
+                                      onClick={() =>
+                                        handleCitizenReportFeedback(
+                                          r.id,
+                                          'perlu_tindak_lanjut',
+                                          followUpNote
+                                        )
+                                      }
+                                      className="h-9 rounded-xl bg-amber-600 px-3.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+                                    >
+                                      {savingFeedbackId === r.id ? 'Mengirim...' : 'Kirim Catatan'}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )
                           )}
                         </div>
                       );

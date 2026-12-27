@@ -158,9 +158,30 @@ export const REPORT_TYPE_LABELS = {
 };
 
 export const REPORT_STATUS_META = {
-  baru: { label: 'Baru Masuk', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
-  ditinjau: { label: 'Sedang Ditinjau', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
-  selesai: { label: 'Selesai', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  baru: {
+    label: 'Baru Masuk',
+    shortLabel: 'Diterima',
+    step: 1,
+    badge: 'bg-amber-100 text-amber-800 border-amber-200',
+    citizenHint:
+      'Laporan Anda telah masuk dan tercatat di sistem RT 003. Menunggu pembacaan & peninjauan Pengurus RT.',
+  },
+  ditinjau: {
+    label: 'Dibaca & Ditinjau',
+    shortLabel: 'Ditinjau Pengurus',
+    step: 2,
+    badge: 'bg-sky-100 text-sky-800 border-sky-200',
+    citizenHint:
+      'Laporan Anda telah dibaca dan sedang dalam proses tindak lanjut / koordinasi oleh Pengurus RT 003.',
+  },
+  selesai: {
+    label: 'Selesai Ditindaklanjuti',
+    shortLabel: 'Selesai',
+    step: 3,
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    citizenHint:
+      'Laporan Anda telah selesai dicatat dan ditindaklanjuti oleh Pengurus RT 003 / RW 06.',
+  },
 };
 
 export const LETTER_TYPES = [

@@ -22,6 +22,8 @@ import {
   Paperclip,
   FileImage,
   ExternalLink,
+  ThumbsUp,
+  Zap,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -29,10 +31,12 @@ import {
   REPORT_STATUS_META,
   REPORT_TYPE_LABELS,
   formatDate,
+  formatDateTime,
   formatPeriodMonth,
   formatWhatsAppLink,
 } from '../utils/format';
 import { maskNik, openKkDocument } from '../utils/residents';
+import { getRoleMeta } from '../utils/roles';
 import {
   LETTER_TEMPLATE_META,
   MARITAL_CERT_VARIANTS,
@@ -79,6 +83,7 @@ const EMPTY_OFFICIAL_LETTER = {
 
 export default function SecretariatManager({
   user,
+  profile,
   perms,
   rtProfile,
   officials,
@@ -566,18 +571,23 @@ export default function SecretariatManager({
     }
   };
 
-  // Update Resident Report
+  // Update Resident Report (with official handler role, name & timestamp audit)
   const handleUpdateReport = async (reportId, status, adminResponse) => {
     try {
+      const roleMeta = getRoleMeta(profile?.role);
       const { error } = await supabase
         .from('resident_reports')
         .update({
           status,
           admin_response: adminResponse?.trim() || null,
+          responded_at: new Date().toISOString(),
+          responded_by: user?.id || null,
+          responded_by_name: profile?.full_name || 'Pengurus RT 003',
+          responded_by_role: roleMeta.label,
         })
         .eq('id', reportId);
       if (error) throw error;
-      onNotify?.('Tindak lanjut laporan warga disimpan.', 'success');
+      onNotify?.('Tanggapan & status laporan warga berhasil disimpan.', 'success');
       await onReloadAdmin?.();
     } catch (err) {
       onNotify?.(err.message || 'Gagal memperbarui laporan.', 'error');
@@ -1224,6 +1234,7 @@ export default function SecretariatManager({
                 <ReportAdminCard
                   key={r.id}
                   report={r}
+                  household={r.household_id ? householdById.get(r.household_id) : null}
                   onUpdate={handleUpdateReport}
                   onNotify={onNotify}
                 />
@@ -2153,13 +2164,72 @@ function RequestLetterCard({
   );
 }
 
-function ReportAdminCard({ report, onUpdate, onNotify }) {
+function ReportAdminCard({ report, household, onUpdate, onNotify }) {
   const [status, setStatus] = useState(report.status);
   const [response, setResponse] = useState(report.admin_response || '');
+
+  useEffect(() => {
+    setStatus(report.status);
+    setResponse(report.admin_response || '');
+  }, [report.status, report.admin_response]);
+
   const meta = REPORT_STATUS_META[report.status] || REPORT_STATUS_META.baru;
+  const isWajibLapor = ['tamu_menginap', 'warga_baru', 'pekerja_art', 'warga_pindah'].includes(
+    report.report_type
+  );
+
+  const quickReplyPresets = isWajibLapor
+    ? [
+        {
+          label: '✓ Sudah Dicatat di Buku RT (Selesai)',
+          nextStatus: 'selesai',
+          text:
+            'Terima kasih atas laporannya sesuai ART RT 003 / RW 06. Data tamu/warga/pekerja beserta lampiran identitas sudah kami catat dalam administrasi RT dan kami koordinasikan untuk keamanan lingkungan.',
+        },
+        {
+          label: '👁️ Sudah Dibaca & Sedang Diperiksa',
+          nextStatus: 'ditinjau',
+          text:
+            'Terima kasih, laporan Anda sudah kami terima dan sedang dalam pemeriksaan kelengkapan oleh Pengurus RT 003.',
+        },
+      ]
+    : [
+        {
+          label: '🔍 Dibaca & Sedang Ditindaklanjuti',
+          nextStatus: 'ditinjau',
+          text:
+            'Terima kasih atas laporan/masukan Anda. Laporan sudah kami baca dan sedang dikoordinasikan oleh Pengurus RT / Seksi Kegiatan untuk tindak lanjut di lapangan.',
+        },
+        {
+          label: '✓ Selesai Ditangani',
+          nextStatus: 'selesai',
+          text:
+            'Terima kasih atas kepedulian Anda terhadap lingkungan RT 003 / RW 06. Laporan/pengaduan ini telah selesai kami tindak lanjuti. Mohon konfirmasi jika masih ada hal yang perlu diperhatikan.',
+        },
+      ];
+
+  const citizenPhone = household?.phone || '';
+  const statusLabel = REPORT_STATUS_META[status]?.label || status;
+  const waCitizenUrl = citizenPhone
+    ? formatWhatsAppLink(
+        citizenPhone,
+        `Assalamu'alaikum Bapak/Ibu ${report.reporter_name},\n\nTerima kasih atas laporan Anda di Portal RT 003 / RW 06:\n• Kategori: ${
+          REPORT_TYPE_LABELS[report.report_type] || report.report_type
+        }\n• Perihal: ${report.subject}\n• Status: *${statusLabel}*\n\nTanggapan Pengurus RT:\n${
+          response.trim() ||
+          'Laporan Anda telah kami terima, baca, dan catat untuk tindak lanjut pengurus.'
+        }\n\nPantau riwayatnya di Portal Warga: https://rt003.github.io/website-rt/#portal\n\nTerima kasih.\nPengurus RT 003 / RW 06 Taman Cipondoh Permai`
+      )
+    : null;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4 text-xs">
+    <div
+      className={`rounded-2xl border p-4 text-xs ${
+        report.citizen_feedback_status === 'perlu_tindak_lanjut'
+          ? 'border-amber-300 bg-amber-50/30'
+          : 'border-slate-200 bg-slate-50/40'
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <span className="inline-flex rounded-md bg-teal-50 px-2 py-0.5 text-[10.5px] font-extrabold text-teal-800 ring-1 ring-teal-200/70">
@@ -2173,13 +2243,32 @@ function ReportAdminCard({ report, onUpdate, onNotify }) {
             {report.end_date ? ` s.d. ${formatDate(report.end_date)}` : ''}
           </p>
         </div>
-        <span className={`rounded-full border px-2.5 py-0.5 font-bold ${meta.badge}`}>
-          {meta.label}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {report.citizen_feedback_status === 'sesuai' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+              <ThumbsUp className="h-3 w-3" />
+              Dikonfirmasi Pelapor: Sesuai
+            </span>
+          )}
+          <span className={`rounded-full border px-2.5 py-0.5 font-bold ${meta.badge}`}>
+            {meta.label}
+          </span>
+        </div>
       </div>
+
       <p className="mt-2 whitespace-pre-line rounded-xl bg-white p-3 text-sm text-slate-700 ring-1 ring-slate-100">
         {report.details}
       </p>
+
+      {/* Notifikasi Bila Pelapor Meminta Tindak Lanjut Lagi */}
+      {report.citizen_feedback_status === 'perlu_tindak_lanjut' && (
+        <div className="mt-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          <p className="font-extrabold text-amber-900">
+            Pelapor Meminta Tindak Lanjut Tambahan:
+          </p>
+          <p className="mt-0.5">{report.citizen_feedback_note || '-'}</p>
+        </div>
+      )}
 
       {/* Lampiran Dokumen / Foto Bukti Laporan (Privat & Sesuai RLS Jabatan) */}
       {Array.isArray(report.attachments) && report.attachments.length > 0 && (
@@ -2216,30 +2305,78 @@ function ReportAdminCard({ report, onUpdate, onNotify }) {
         </div>
       )}
 
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+      {/* Jejak Terakhir Pengurus yang Menanggapi */}
+      {report.responded_at && (
+        <p className="mt-2 text-[11px] text-slate-500">
+          Terakhir ditanggapi oleh{' '}
+          <strong className="text-slate-700">
+            {report.responded_by_role || 'Pengurus RT'}
+            {report.responded_by_name ? ` (${report.responded_by_name})` : ''}
+          </strong>{' '}
+          • {formatDateTime(report.responded_at)}
+        </p>
+      )}
+
+      {/* Tombol Balasan Cepat Resmi (1-Klik) */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-white/90 px-3 py-2 ring-1 ring-slate-200/80">
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+          <Zap className="h-3 w-3 text-emerald-600" />
+          Balasan Cepat Resmi:
+        </span>
+        {quickReplyPresets.map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            onClick={() => {
+              setStatus(preset.nextStatus);
+              setResponse(preset.text);
+            }}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900"
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Form Status, Tanggapan, WA 1-Klik & Simpan */}
+      <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-semibold"
         >
-          <option value="baru">Baru Masuk</option>
-          <option value="ditinjau">Sedang Ditinjau</option>
-          <option value="selesai">Selesai</option>
+          <option value="baru">1. Baru Masuk</option>
+          <option value="ditinjau">2. Dibaca &amp; Ditinjau</option>
+          <option value="selesai">3. Selesai Ditindaklanjuti</option>
         </select>
         <input
           type="text"
           value={response}
           onChange={(e) => setResponse(e.target.value)}
-          placeholder="Tanggapan pengurus untuk pelapor..."
+          placeholder="Tanggapan resmi pengurus untuk pelapor..."
           className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2"
         />
-        <button
-          type="button"
-          onClick={() => onUpdate(report.id, status, response)}
-          className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800"
-        >
-          Simpan
-        </button>
+        <div className="flex flex-wrap gap-1.5">
+          {waCitizenUrl && (
+            <a
+              href={waCitizenUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-100"
+              title="Kirim balasan & tanda terima laporan ke WhatsApp pelapor"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              WA Warga
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => onUpdate(report.id, status, response)}
+            className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800"
+          >
+            Simpan Tanggapan
+          </button>
+        </div>
       </div>
     </div>
   );

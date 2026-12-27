@@ -23,6 +23,7 @@ import {
   ExternalLink,
   Filter,
   Award,
+  Camera,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -59,7 +60,9 @@ import {
   openKkDocument,
   parseKkCsvText,
   printPopulationRecapKelurahan,
+  removeOfficialPhoto,
   uploadKkDocument,
+  uploadOfficialPhoto,
 } from '../utils/residents';
 
 const EMPTY_HOUSE = {
@@ -118,6 +121,10 @@ export default function ResidentsManager({
 
   // Public Officials (Beranda) CRUD state
   const [editingOfficialId, setEditingOfficialId] = useState(null);
+  const [officialPhotoFile, setOfficialPhotoFile] = useState(null);
+  const [officialPhotoPreview, setOfficialPhotoPreview] = useState(null);
+  const [savingOfficial, setSavingOfficial] = useState(false);
+  const [uploadingOfficialPhotoId, setUploadingOfficialPhotoId] = useState(null);
   const [officialForm, setOfficialForm] = useState({
     position: '',
     full_name: '',
@@ -581,10 +588,40 @@ export default function ResidentsManager({
     }
   };
 
-  // Public Officials (Beranda) CRUD
+  // Public Officials (Beranda) CRUD + Formal Portrait Upload
+  const clearPendingOfficialPhoto = () => {
+    if (officialPhotoPreview && officialPhotoPreview.startsWith('blob:')) {
+      URL.revokeObjectURL(officialPhotoPreview);
+    }
+    setOfficialPhotoFile(null);
+    setOfficialPhotoPreview(null);
+  };
+
+  const handlePickOfficialFormPhoto = (file) => {
+    if (!file) return;
+    if (officialPhotoPreview && officialPhotoPreview.startsWith('blob:')) {
+      URL.revokeObjectURL(officialPhotoPreview);
+    }
+    setOfficialPhotoFile(file);
+    setOfficialPhotoPreview(URL.createObjectURL(file));
+  };
+
   const handleSaveOfficial = async (e) => {
     e.preventDefault();
+    setSavingOfficial(true);
+    let uploadedPhoto = null;
     try {
+      const existingOff = editingOfficialId
+        ? (officials || []).find((o) => o.id === editingOfficialId)
+        : null;
+
+      if (officialPhotoFile) {
+        uploadedPhoto = await uploadOfficialPhoto(
+          officialPhotoFile,
+          editingOfficialId || officialForm.position
+        );
+      }
+
       const payload = {
         position: officialForm.position.trim(),
         full_name: officialForm.full_name.trim(),
@@ -594,19 +631,28 @@ export default function ResidentsManager({
         period: officialForm.period.trim() || '2026–2031',
         is_active: true,
       };
+      if (uploadedPhoto) {
+        payload.photo_path = uploadedPhoto.photoPath;
+        payload.photo_url = uploadedPhoto.photoUrl;
+      }
+
       if (editingOfficialId) {
         const { error } = await supabase
           .from('officials')
           .update(payload)
           .eq('id', editingOfficialId);
         if (error) throw error;
-        onNotify?.('Data pengurus publik Beranda berhasil diperbarui.', 'success');
+        if (uploadedPhoto && existingOff?.photo_path) {
+          await removeOfficialPhoto(existingOff.photo_path).catch(() => {});
+        }
+        onNotify?.('Data & foto pengurus publik Beranda berhasil diperbarui.', 'success');
       } else {
         const { error } = await supabase.from('officials').insert(payload);
         if (error) throw error;
         onNotify?.('Pengurus baru berhasil ditambahkan ke Beranda.', 'success');
       }
       setEditingOfficialId(null);
+      clearPendingOfficialPhoto();
       setOfficialForm({
         position: '',
         full_name: '',
@@ -617,8 +663,64 @@ export default function ResidentsManager({
       });
       await onRefreshPublic?.();
     } catch (err) {
+      if (uploadedPhoto?.photoPath) {
+        await removeOfficialPhoto(uploadedPhoto.photoPath).catch(() => {});
+      }
       onNotify?.(err.message || 'Gagal menyimpan susunan pengurus.', 'error');
+    } finally {
+      setSavingOfficial(false);
     }
+  };
+
+  const handleQuickUploadOfficialPhoto = async (off, file) => {
+    if (!off || !file) return;
+    setUploadingOfficialPhotoId(off.id);
+    let uploaded = null;
+    try {
+      uploaded = await uploadOfficialPhoto(file, off.id);
+      const { error } = await supabase
+        .from('officials')
+        .update({
+          photo_path: uploaded.photoPath,
+          photo_url: uploaded.photoUrl,
+        })
+        .eq('id', off.id);
+      if (error) throw error;
+      if (off.photo_path && off.photo_path !== uploaded.photoPath) {
+        await removeOfficialPhoto(off.photo_path).catch(() => {});
+      }
+      onNotify?.(`Foto formal ${off.full_name} berhasil diperbarui di Beranda!`, 'success');
+      await onRefreshPublic?.();
+    } catch (err) {
+      if (uploaded?.photoPath) {
+        await removeOfficialPhoto(uploaded.photoPath).catch(() => {});
+      }
+      onNotify?.(err.message || 'Gagal mengunggah foto pengurus.', 'error');
+    } finally {
+      setUploadingOfficialPhotoId(null);
+    }
+  };
+
+  const handleRemoveOfficialPhotoConfirm = (off) => {
+    if (!off?.photo_url) return;
+    setConfirmModal({
+      title: `Hapus Foto Formal ${off.full_name}?`,
+      message: `Foto formal ${off.full_name} (${off.position}) akan dilepas dan diganti bingkai siluet resmi sementara di Beranda.`,
+      confirmLabel: 'Ya, Hapus Foto',
+      action: async () => {
+        const oldPath = off.photo_path;
+        const { error } = await supabase
+          .from('officials')
+          .update({ photo_path: null, photo_url: null })
+          .eq('id', off.id);
+        if (error) throw error;
+        if (oldPath) {
+          await removeOfficialPhoto(oldPath).catch(() => {});
+        }
+        onNotify?.(`Foto ${off.full_name} dihapus.`, 'success');
+        await onRefreshPublic?.();
+      },
+    });
   };
 
   const handleDeleteOfficial = (off) => {
@@ -629,6 +731,9 @@ export default function ResidentsManager({
       action: async () => {
         const { error } = await supabase.from('officials').delete().eq('id', off.id);
         if (error) throw error;
+        if (off.photo_path) {
+          await removeOfficialPhoto(off.photo_path).catch(() => {});
+        }
         onNotify?.('Pengurus dihapus dari daftar publik.', 'success');
         await onRefreshPublic?.();
       },
@@ -1959,6 +2064,7 @@ export default function ResidentsManager({
                     type="button"
                     onClick={() => {
                       setEditingOfficialId(null);
+                      clearPendingOfficialPhoto();
                       setOfficialForm({
                         position: '',
                         full_name: '',
@@ -1975,9 +2081,58 @@ export default function ResidentsManager({
                 )}
               </div>
               <p className="text-xs text-slate-500">
-                Susunan pengurus ini tampil di halaman Beranda & kolom tanda tangan cetak PDF
-                resmi RT 003.
+                Susunan pengurus ini tampil di halaman Beranda (lengkap dengan foto formal potret
+                4:5) &amp; kolom tanda tangan cetak PDF resmi RT 003.
               </p>
+
+              {/* Formal Portrait Picker (4:5 Preview) */}
+              <div className="flex items-center gap-3.5 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-3">
+                <div className="relative aspect-[4/5] w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+                  {officialPhotoPreview ? (
+                    <img
+                      src={officialPhotoPreview}
+                      alt="Pratinjau foto pengurus"
+                      className="h-full w-full object-cover object-top"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center bg-slate-100 text-slate-400">
+                      <Camera className="h-5 w-5" />
+                      <span className="mt-0.5 text-[9px] font-bold">4:5</span>
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="font-extrabold text-slate-800">Foto Formal Pengurus (Opsional)</p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                    Disarankan foto setengah badan (batik/kemeja rapi). Otomatis dikompres tajam.
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-700">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{officialPhotoPreview ? 'Ganti Foto' : 'Pilih Foto'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handlePickOfficialFormPhoto(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {officialPhotoFile && (
+                      <button
+                        type="button"
+                        onClick={clearPendingOfficialPhoto}
+                        className="text-[11px] font-bold text-rose-600 hover:underline"
+                      >
+                        Batal Pilih
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
               <input
                 type="text"
                 required
@@ -2033,62 +2188,138 @@ export default function ResidentsManager({
               />
               <button
                 type="submit"
-                className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
+                disabled={savingOfficial}
+                className="w-full rounded-xl bg-teal-700 py-2.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-60"
               >
-                {editingOfficialId ? 'Simpan Perubahan Pengurus' : '+ Tambah ke Susunan Beranda'}
+                {savingOfficial
+                  ? 'Menyimpan...'
+                  : editingOfficialId
+                  ? 'Simpan Perubahan Pengurus'
+                  : '+ Tambah ke Susunan Beranda'}
               </button>
             </form>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-              <h3 className="text-base font-extrabold text-slate-900">
-                Susunan Pengurus Publik Saat Ini ({officials?.length || 0})
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Susunan Pengurus Publik Saat Ini ({officials?.length || 0})
+                </h3>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Klik <strong>Foto</strong> untuk unggah langsung per pengurus
+                </span>
+              </div>
               <div className="mt-4 divide-y divide-slate-100">
-                {(officials || []).map((off) => (
-                  <div
-                    key={off.id}
-                    className="flex items-center justify-between gap-3 py-3 text-xs"
-                  >
-                    <div>
-                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        #{off.display_order} • {off.position}
-                      </span>
-                      <p className="mt-1 text-sm font-bold text-slate-900">{off.full_name}</p>
-                      <p className="text-slate-500">
-                        {off.house_address}
-                        {off.phone ? ` • WA: ${off.phone}` : ''} • Periode {off.period}
-                      </p>
+                {(officials || []).map((off) => {
+                  const isUploadingPhoto = uploadingOfficialPhotoId === off.id;
+                  return (
+                    <div
+                      key={off.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs sm:flex-nowrap"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        {/* 4:5 Formal Portrait Thumbnail */}
+                        <div className="relative aspect-[4/5] w-13 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-2xs">
+                          {off.photo_url ? (
+                            <img
+                              src={off.photo_url}
+                              alt={off.full_name}
+                              className="h-full w-full object-cover object-top"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-emerald-50 to-slate-100 text-emerald-700">
+                              <Camera className="h-4 w-4 opacity-60" />
+                              <span className="mt-0.5 text-[9px] font-extrabold">
+                                Belum Ada
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                            #{off.display_order} • {off.position}
+                          </span>
+                          <p className="mt-1 truncate text-sm font-bold text-slate-900">
+                            {off.full_name}
+                          </p>
+                          <p className="truncate text-slate-500">
+                            {off.house_address}
+                            {off.phone ? ` • WA: ${off.phone}` : ''} • Periode {off.period}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <label
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-600 hover:text-white ${
+                            isUploadingPhoto ? 'pointer-events-none opacity-60' : ''
+                          }`}
+                          title="Unggah atau ganti foto formal pengurus"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>
+                            {isUploadingPhoto
+                              ? 'Mengunggah...'
+                              : off.photo_url
+                              ? 'Ganti Foto'
+                              : 'Unggah Foto'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            disabled={isUploadingPhoto}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleQuickUploadOfficialPhoto(off, f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+
+                        {off.photo_url && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveOfficialPhotoConfirm(off)}
+                            className="rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                            title="Hapus Foto Formal"
+                          >
+                            Hapus Foto
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingOfficialId(off.id);
+                            clearPendingOfficialPhoto();
+                            setOfficialPhotoPreview(off.photo_url || null);
+                            setOfficialForm({
+                              position: off.position || '',
+                              full_name: off.full_name || '',
+                              house_address: off.house_address || '',
+                              phone: off.phone || '',
+                              display_order: off.display_order || 1,
+                              period: off.period || '2026–2031',
+                            });
+                          }}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                          title="Edit Data Pengurus"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOfficial(off)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="Hapus Pengurus"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingOfficialId(off.id);
-                          setOfficialForm({
-                            position: off.position || '',
-                            full_name: off.full_name || '',
-                            house_address: off.house_address || '',
-                            phone: off.phone || '',
-                            display_order: off.display_order || 1,
-                            period: off.period || '2026–2031',
-                          });
-                        }}
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
-                        title="Edit Pengurus"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteOfficial(off)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Hapus Pengurus"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>

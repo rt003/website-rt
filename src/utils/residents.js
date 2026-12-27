@@ -151,6 +151,113 @@ export async function openKkDocument(path) {
   }
 }
 
+/**
+ * Compress & optimize formal portrait photo (max 720x900 px, ~50-95 KB WebP/JPEG)
+ * so Beranda loads fast on mobile while preserving crisp facial & batik/suit collar details.
+ */
+async function compressOfficialPortrait(file) {
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('Format foto pengurus harus JPG, PNG, atau WebP.');
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error('Ukuran file foto mentah maksimal 8 MB.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const maxW = 720;
+      const maxH = 900;
+      let { width, height } = img;
+      const ratio = Math.min(maxW / width, maxH / height, 1);
+      width = Math.max(1, Math.round(width * ratio));
+      height = Math.max(1, Math.round(height * ratio));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const preferMime = 'image/webp';
+      canvas.toBlob(
+        (blob) => {
+          if (blob && blob.type === 'image/webp') {
+            resolve(new File([blob], 'portrait.webp', { type: 'image/webp' }));
+            return;
+          }
+          canvas.toBlob(
+            (jpgBlob) => {
+              if (!jpgBlob) {
+                resolve(file);
+                return;
+              }
+              resolve(new File([jpgBlob], 'portrait.jpg', { type: 'image/jpeg' }));
+            },
+            'image/jpeg',
+            0.88
+          );
+        },
+        preferMime,
+        0.88
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Gagal memproses gambar foto pengurus.'));
+    };
+    img.src = objUrl;
+  });
+}
+
+export async function uploadOfficialPhoto(file, officialId = 'pengurus') {
+  if (!file) throw new Error('Pilih file foto pengurus terlebih dahulu.');
+  const optimized = await compressOfficialPortrait(file);
+  if (optimized.size > 3 * 1024 * 1024) {
+    throw new Error('Ukuran foto setelah kompresi melebihi batas 3 MB.');
+  }
+  const ext =
+    optimized.type === 'image/webp'
+      ? 'webp'
+      : optimized.type === 'image/png'
+      ? 'png'
+      : 'jpg';
+  const safeId = String(officialId || 'pengurus').replace(/[^a-zA-Z0-9_-]/g, '');
+  const storagePath = `portraits/${safeId}-${Date.now()}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from('official-photos')
+    .upload(storagePath, optimized, {
+      cacheControl: '86400',
+      upsert: true,
+      contentType: optimized.type,
+    });
+  if (error) throw error;
+
+  const { data } = supabase.storage.from('official-photos').getPublicUrl(storagePath);
+  if (!data?.publicUrl) {
+    throw new Error('Gagal mendapatkan tautan publik foto pengurus.');
+  }
+  return {
+    photoPath: storagePath,
+    photoUrl: data.publicUrl,
+  };
+}
+
+export async function removeOfficialPhoto(photoPath) {
+  if (!photoPath) return;
+  await supabase.storage.from('official-photos').remove([photoPath]);
+}
+
 export function exportBukuIndukCsv(households, members, filterLabel = 'Semua') {
   const houseMap = new Map((households || []).map((h) => [h.id, h]));
   const header = [

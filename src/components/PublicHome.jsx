@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Users,
   Home,
@@ -14,7 +15,7 @@ import {
   CheckCircle2,
   UserCheck,
   HeartHandshake,
-  Sparkles,
+  X,
 } from 'lucide-react';
 import {
   ANNOUNCEMENT_CATEGORY_META,
@@ -22,27 +23,36 @@ import {
   formatRupiah,
   formatWhatsAppLink,
 } from '../utils/format';
+import { useModalBehavior } from '../utils/useModalBehavior';
 
 const OFFICIAL_CARD_PALETTES = [
   {
     header: 'from-[#e25728] via-[#d2386c] to-[#9b2c86]',
     avatar: 'from-[#e25728] to-[#c92f68]',
-    pill: 'bg-rose-50 text-rose-800 ring-rose-200/80',
+    portraitBg: 'from-rose-50 via-amber-50/50 to-fuchsia-100/70',
+    silhouette: 'text-rose-300/75',
+    pill: 'bg-rose-50 text-rose-800 ring-rose-200/90',
   },
   {
     header: 'from-[#6336c4] via-[#4f46e5] to-[#3b5bdb]',
     avatar: 'from-[#6336c4] to-[#4338ca]',
-    pill: 'bg-indigo-50 text-indigo-800 ring-indigo-200/80',
+    portraitBg: 'from-indigo-50 via-violet-50/60 to-sky-100/70',
+    silhouette: 'text-indigo-300/75',
+    pill: 'bg-indigo-50 text-indigo-800 ring-indigo-200/90',
   },
   {
     header: 'from-[#1f8a65] via-[#177e7a] to-[#1e6a82]',
     avatar: 'from-[#1f8a65] to-[#166d6b]',
-    pill: 'bg-emerald-50 text-emerald-800 ring-emerald-200/80',
+    portraitBg: 'from-emerald-50 via-teal-50/60 to-cyan-100/70',
+    silhouette: 'text-emerald-300/75',
+    pill: 'bg-emerald-50 text-emerald-800 ring-emerald-200/90',
   },
   {
     header: 'from-[#c72c6c] via-[#9c2b8c] to-[#6b34b8]',
     avatar: 'from-[#c72c6c] to-[#7a2ea6]',
-    pill: 'bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200/80',
+    portraitBg: 'from-fuchsia-50 via-pink-50/60 to-violet-100/70',
+    silhouette: 'text-fuchsia-300/75',
+    pill: 'bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200/90',
   },
 ];
 
@@ -73,6 +83,9 @@ export default function PublicHome({
   const malePct = totalPopulation > 0 ? Math.round((maleCount / totalPopulation) * 100) : 50;
   const femalePct = totalPopulation > 0 ? 100 - malePct : 50;
   const topAnnouncements = announcements.slice(0, 3);
+  const [previewOfficial, setPreviewOfficial] = useState(null);
+
+  useModalBehavior(Boolean(previewOfficial), () => setPreviewOfficial(null));
 
   return (
     <div className="space-y-12 pb-12">
@@ -424,38 +437,88 @@ export default function PublicHome({
             return (
               <div
                 key={off.id}
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
+                className="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/85 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
               >
-                <div>
-                  {/* Colorful Header Band + Overlapping Initials Avatar */}
-                  <div
-                    className={`relative h-16 bg-gradient-to-r ${palette.header} px-4 pt-3`}
+                {/* Top Colorful Accent Bar */}
+                <div className={`h-1.5 w-full bg-gradient-to-r ${palette.header}`} />
+
+                <div className="flex flex-1 flex-col items-center px-5 pb-4 pt-4 text-center">
+                  {/* 1. JABATAN (Paling Atas) */}
+                  <span
+                    className={`inline-flex items-center rounded-full px-3.5 py-1 text-xs font-extrabold tracking-wide ring-1 ${palette.pill}`}
                   >
-                    <Sparkles className="absolute right-3.5 top-3.5 h-4 w-4 text-white/45 transition group-hover:rotate-12 group-hover:text-white/75" />
+                    {off.position}
+                  </span>
+
+                  {/* 2. FOTO FORMAL POTRET 4:5 (Di Bawah Jabatan & Di Atas Nama) */}
+                  <div className="mt-3.5 w-full max-w-[190px]">
                     <div
-                      className={`absolute -bottom-7 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white bg-gradient-to-br ${palette.avatar} text-base font-extrabold tracking-tight text-white shadow-md`}
+                      onClick={() => {
+                        if (off.photo_url) setPreviewOfficial(off);
+                      }}
+                      title={off.photo_url ? `Klik untuk memperbesar foto ${off.full_name}` : off.full_name}
+                      className={`relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b ${palette.portraitBg} shadow-inner ring-4 ring-slate-50 ${
+                        off.photo_url ? 'cursor-zoom-in' : ''
+                      }`}
                     >
-                      {initials}
+                      {off.photo_url ? (
+                        <>
+                          <img
+                            src={off.photo_url}
+                            alt={`Foto formal ${off.full_name} (${off.position})`}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-cover object-top transition duration-500 group-hover:scale-[1.03]"
+                          />
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950/20 to-transparent" />
+                        </>
+                      ) : (
+                        <>
+                          {/* Formal Executive Suit/Shoulders Silhouette Backdrop */}
+                          <svg
+                            viewBox="0 0 200 250"
+                            aria-hidden="true"
+                            className={`absolute inset-x-0 bottom-0 h-[86%] w-full ${palette.silhouette}`}
+                            fill="currentColor"
+                          >
+                            <circle cx="100" cy="82" r="38" opacity="0.45" />
+                            <path
+                              d="M24 250 C26 178, 60 150, 100 150 C140 150, 174 178, 176 250 Z"
+                              opacity="0.55"
+                            />
+                            {/* Formal V-collar / tie accent */}
+                            <path
+                              d="M84 152 L100 196 L116 152 L106 150 L100 176 L94 150 Z"
+                              fill="#ffffff"
+                              opacity="0.65"
+                            />
+                          </svg>
+
+                          {/* Crisp Initials Medallion */}
+                          <div className="relative z-10 flex h-full flex-col items-center justify-center p-4">
+                            <div
+                              className={`flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-white/90 bg-gradient-to-br ${palette.avatar} text-lg font-extrabold tracking-tight text-white shadow-md`}
+                            >
+                              {initials}
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  <div className="px-5 pb-4 pt-9 text-center">
-                    <span
-                      className={`inline-block rounded-full px-3 py-0.5 text-[11px] font-extrabold ring-1 ${palette.pill}`}
-                    >
-                      {off.position}
-                    </span>
-                    <h3 className="mt-2.5 text-base font-extrabold text-slate-900">
-                      {off.full_name}
-                    </h3>
-                    <p className="mt-1 inline-flex items-center justify-center gap-1 text-xs font-medium text-slate-500">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      <span>{off.house_address}</span>
-                    </p>
-                  </div>
+                  {/* 3. NAMA LENGKAP & ALAMAT RUMAH (Di Bawah Foto) */}
+                  <h3 className="mt-3.5 text-base font-extrabold leading-snug text-slate-900">
+                    {off.full_name}
+                  </h3>
+                  <p className="mt-1 inline-flex items-center justify-center gap-1 text-xs font-medium text-slate-500">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>{off.house_address}</span>
+                  </p>
                 </div>
 
-                <div className="border-t border-slate-100 px-4 py-3">
+                {/* 4. TOMBOL KONTAK WHATSAPP */}
+                <div className="border-t border-slate-100 px-4 py-3.5">
                   {wa ? (
                     <a
                       href={wa}
@@ -476,6 +539,48 @@ export default function PublicHome({
             );
           })}
         </div>
+
+        {/* Lightbox Foto Formal Pengurus */}
+        {previewOfficial && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setPreviewOfficial(null)}
+            className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="modal-panel-enter relative w-full max-w-sm overflow-hidden rounded-3xl bg-white p-4 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewOfficial(null)}
+                aria-label="Tutup pratinjau foto"
+                className="absolute right-5 top-5 z-10 rounded-full bg-slate-900/60 p-1.5 text-white backdrop-blur-xs transition hover:bg-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="aspect-[4/5] w-full overflow-hidden rounded-2xl bg-slate-100">
+                <img
+                  src={previewOfficial.photo_url}
+                  alt={previewOfficial.full_name}
+                  className="h-full w-full object-cover object-top"
+                />
+              </div>
+              <div className="mt-3.5 text-center">
+                <span className="inline-block rounded-full bg-emerald-50 px-3 py-0.5 text-xs font-extrabold text-emerald-800">
+                  {previewOfficial.position}
+                </span>
+                <h3 className="mt-1.5 text-lg font-extrabold text-slate-900">
+                  {previewOfficial.full_name}
+                </h3>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                  {previewOfficial.house_address}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

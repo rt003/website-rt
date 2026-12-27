@@ -70,16 +70,12 @@ export default function AdminPanel({
   const [reports, setReports] = useState([]);
   const [savingThemeId, setSavingThemeId] = useState(null);
 
-  // Forms
+  // Forms (Statistik kependudukan kini sinkron otomatis dari tabel Warga & KK di database)
   const [rtForm, setRtForm] = useState({
-    total_kk: rtProfile?.total_kk ?? 43,
-    total_male: rtProfile?.total_male ?? 54,
-    total_female: rtProfile?.total_female ?? 65,
-    stats_period: rtProfile?.stats_period ?? 'Februari 2026',
     phone_ketua: rtProfile?.phone_ketua ?? '',
     phone_sekretaris: rtProfile?.phone_sekretaris ?? '',
-    bank_info: rtProfile?.bank_info ?? '',
-    qris_note: rtProfile?.qris_note ?? '',
+    secretariat_address: rtProfile?.secretariat_address ?? '',
+    sk_number: rtProfile?.sk_number ?? '',
   });
 
   const [annForm, setAnnForm] = useState({
@@ -96,14 +92,10 @@ export default function AdminPanel({
   useEffect(() => {
     if (rtProfile) {
       setRtForm({
-        total_kk: rtProfile.total_kk ?? 43,
-        total_male: rtProfile.total_male ?? 54,
-        total_female: rtProfile.total_female ?? 65,
-        stats_period: rtProfile.stats_period ?? 'Februari 2026',
         phone_ketua: rtProfile.phone_ketua ?? '',
         phone_sekretaris: rtProfile.phone_sekretaris ?? '',
-        bank_info: rtProfile.bank_info ?? '',
-        qris_note: rtProfile.qris_note ?? '',
+        secretariat_address: rtProfile.secretariat_address ?? '',
+        sk_number: rtProfile.sk_number ?? '',
       });
     }
   }, [rtProfile]);
@@ -177,37 +169,24 @@ export default function AdminPanel({
     );
   }
 
-  // 1. Update RT Profile & Demographics (Ketua RT / Sekretaris) or Bank Info (Bendahara)
+  // 1. Update RT Public Contacts & Secretariat Info (Ketua RT / Sekretaris)
   const handleSaveRtProfile = async (e) => {
     e.preventDefault();
+    if (!perms.canEditRtProfile) return;
     try {
-      const payload = perms.canEditRtProfile
-        ? {
-            total_kk: Number(rtForm.total_kk) || 0,
-            total_male: Number(rtForm.total_male) || 0,
-            total_female: Number(rtForm.total_female) || 0,
-            stats_period: rtForm.stats_period.trim(),
-            phone_ketua: rtForm.phone_ketua.trim(),
-            phone_sekretaris: rtForm.phone_sekretaris.trim(),
-            bank_info: rtForm.bank_info.trim(),
-            qris_note: rtForm.qris_note.trim(),
-          }
-        : {
-            bank_info: rtForm.bank_info.trim(),
-            qris_note: rtForm.qris_note.trim(),
-          };
+      const payload = {
+        phone_ketua: rtForm.phone_ketua.trim(),
+        phone_sekretaris: rtForm.phone_sekretaris.trim(),
+        secretariat_address: rtForm.secretariat_address.trim(),
+        sk_number: rtForm.sk_number.trim(),
+      };
 
       const { error } = await supabase.from('rt_profile').update(payload).eq('id', 1);
       if (error) throw error;
       await onRefreshPublic?.();
-      onNotify?.(
-        perms.canEditRtProfile
-          ? 'Profil & statistik kependudukan RT 003 diperbarui.'
-          : 'Informasi rekening & QRIS RT 003 diperbarui.',
-        'success'
-      );
+      onNotify?.('Kontak & identitas publik RT 003 berhasil diperbarui.', 'success');
     } catch (err) {
-      onNotify?.(err.message || 'Gagal menyimpan profil RT.', 'error');
+      onNotify?.(err.message || 'Gagal menyimpan profil publik RT.', 'error');
     }
   };
 
@@ -578,105 +557,134 @@ export default function AdminPanel({
             </p>
           </div>
 
-          {/* RT Profile Public Stats Edit Form (Ketua RT & Sekretaris) */}
+          {/* Auto-Synced Demographics Summary + Editable Public Contact Form (Ketua RT & Sekretaris) */}
           {perms.canEditRtProfile && (
             <form
               onSubmit={handleSaveRtProfile}
               className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
             >
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Perbarui Statistik Kependudukan &amp; Kontak Publik RT 003
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Dapat diubah oleh Ketua RT dan Sekretaris RT (ditampilkan di Beranda Publik).
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    Statistik Otomatis &amp; Kontak Publik RT 003
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Angka statistik kependudukan di Beranda Publik kini dihitung{' '}
+                    <strong className="text-slate-700">otomatis 100%</strong> dari basis data{' '}
+                    <strong className="text-slate-700">Warga &amp; KK</strong> (tidak perlu input manual).
+                  </p>
+                </div>
+                {perms.canViewHouseholds && (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('warga')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    Kelola di Warga &amp; KK →
+                  </button>
+                )}
+              </div>
 
-              {perms.canEditRtProfile && (
-                <>
-                  <div className="mt-4 grid gap-4 sm:grid-cols-4">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Jumlah KK
-                      </label>
-                      <input
-                        type="number"
-                        value={rtForm.total_kk}
-                        onChange={(e) => setRtForm({ ...rtForm, total_kk: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Laki-laki
-                      </label>
-                      <input
-                        type="number"
-                        value={rtForm.total_male}
-                        onChange={(e) => setRtForm({ ...rtForm, total_male: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Perempuan
-                      </label>
-                      <input
-                        type="number"
-                        value={rtForm.total_female}
-                        onChange={(e) => setRtForm({ ...rtForm, total_female: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Periode Rekap
-                      </label>
-                      <input
-                        type="text"
-                        value={rtForm.stats_period}
-                        onChange={(e) => setRtForm({ ...rtForm, stats_period: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </div>
+              {/* Read-only Auto-Synced Population Snapshot */}
+              <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    Sinkronisasi Otomatis Basis Data Warga &amp; KK
+                  </span>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-emerald-200/80">
+                    Periode Rekap: {rtProfile?.stats_period || '-'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border border-white/80 bg-white px-3.5 py-2.5 shadow-2xs">
+                    <p className="text-[11px] font-semibold text-slate-500">KK Aktif (Berpenghuni)</p>
+                    <p className="mt-0.5 text-xl font-extrabold text-slate-900">
+                      {rtProfile?.total_kk ?? 0}
+                    </p>
                   </div>
-
-                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        No. HP Ketua RT
-                      </label>
-                      <input
-                        type="text"
-                        value={rtForm.phone_ketua}
-                        onChange={(e) => setRtForm({ ...rtForm, phone_ketua: e.target.value })}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        No. HP Sekretaris RT
-                      </label>
-                      <input
-                        type="text"
-                        value={rtForm.phone_sekretaris}
-                        onChange={(e) =>
-                          setRtForm({ ...rtForm, phone_sekretaris: e.target.value })
-                        }
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </div>
+                  <div className="rounded-xl border border-white/80 bg-white px-3.5 py-2.5 shadow-2xs">
+                    <p className="text-[11px] font-semibold text-slate-500">Total Jiwa Aktif</p>
+                    <p className="mt-0.5 text-xl font-extrabold text-emerald-700">
+                      {(rtProfile?.total_male ?? 0) + (rtProfile?.total_female ?? 0)}
+                    </p>
                   </div>
-                </>
-              )}
+                  <div className="rounded-xl border border-white/80 bg-white px-3.5 py-2.5 shadow-2xs">
+                    <p className="text-[11px] font-semibold text-slate-500">Laki-laki</p>
+                    <p className="mt-0.5 text-xl font-extrabold text-sky-700">
+                      {rtProfile?.total_male ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/80 bg-white px-3.5 py-2.5 shadow-2xs">
+                    <p className="text-[11px] font-semibold text-slate-500">Perempuan</p>
+                    <p className="mt-0.5 text-xl font-extrabold text-teal-700">
+                      {rtProfile?.total_female ?? 0}
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-2.5 text-[11px] text-slate-500">
+                  Rumah berstatus <em>Kosong</em> serta warga berstatus <em>Pindah</em> /{' '}
+                  <em>Meninggal</em> otomatis dikecualikan dari hitungan aktif.
+                </p>
+              </div>
 
-              {perms.canEditRtProfile && (
-                <button
-                  type="submit"
-                  className="mt-4 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
-                >
-                  Simpan Profil Publik RT
-                </button>
-              )}
+              {/* Editable Public Contacts & Secretariat */}
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    No. HP Ketua RT
+                  </label>
+                  <input
+                    type="text"
+                    value={rtForm.phone_ketua}
+                    onChange={(e) => setRtForm({ ...rtForm, phone_ketua: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    No. HP Sekretaris RT
+                  </label>
+                  <input
+                    type="text"
+                    value={rtForm.phone_sekretaris}
+                    onChange={(e) => setRtForm({ ...rtForm, phone_sekretaris: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Alamat Sekretariat RT
+                  </label>
+                  <input
+                    type="text"
+                    value={rtForm.secretariat_address}
+                    onChange={(e) =>
+                      setRtForm({ ...rtForm, secretariat_address: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Nomor SK Pengurus RT
+                  </label>
+                  <input
+                    type="text"
+                    value={rtForm.sk_number}
+                    onChange={(e) => setRtForm({ ...rtForm, sk_number: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="mt-4 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
+              >
+                Simpan Kontak &amp; Identitas Publik RT
+              </button>
             </form>
           )}
 
@@ -898,7 +906,9 @@ export default function AdminPanel({
           officials={officials}
           households={households}
           profiles={profiles}
-          onReloadAdmin={loadAdminData}
+          onReloadAdmin={async () => {
+            await Promise.all([loadAdminData(), onRefreshPublic?.()]);
+          }}
           onRefreshPublic={onRefreshPublic}
           onNotify={onNotify}
         />

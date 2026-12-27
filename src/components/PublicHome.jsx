@@ -148,7 +148,8 @@ export default function PublicHome({
               Statistik Kependudukan RT 003 / RW 06
             </h2>
             <p className="text-sm text-slate-500">
-              Data agregat non-pribadi per periode {rtProfile?.stats_period || 'Februari 2026'}
+              Data agregat non-pribadi tersinkronisasi otomatis dari basis data Warga &amp; KK •
+              Pembaruan {rtProfile?.stats_period || 'Terbaru'}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
@@ -163,7 +164,7 @@ export default function PublicHome({
               <Home className="h-5 w-5" />
             </div>
             <p className="mt-4 text-3xl font-extrabold text-slate-900">
-              {rtProfile?.total_kk ?? 43}
+              {rtProfile?.total_kk ?? 0}
             </p>
             <p className="text-sm font-medium text-slate-500">Kepala Keluarga (KK)</p>
           </div>
@@ -181,7 +182,7 @@ export default function PublicHome({
               <Users className="h-5 w-5" />
             </div>
             <p className="mt-4 text-3xl font-extrabold text-slate-900">
-              {rtProfile?.total_male ?? 54}
+              {rtProfile?.total_male ?? 0}
             </p>
             <p className="text-sm font-medium text-slate-500">Warga Laki-laki</p>
           </div>
@@ -191,7 +192,7 @@ export default function PublicHome({
               <Users className="h-5 w-5" />
             </div>
             <p className="mt-4 text-3xl font-extrabold text-slate-900">
-              {rtProfile?.total_female ?? 65}
+              {rtProfile?.total_female ?? 0}
             </p>
             <p className="text-sm font-medium text-slate-500">Warga Perempuan</p>
           </div>

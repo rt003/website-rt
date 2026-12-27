@@ -19,6 +19,9 @@ import {
   PenTool,
   CheckCheck,
   UserCheck,
+  Paperclip,
+  FileImage,
+  ExternalLink,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -29,7 +32,7 @@ import {
   formatPeriodMonth,
   formatWhatsAppLink,
 } from '../utils/format';
-import { maskNik } from '../utils/residents';
+import { maskNik, openKkDocument } from '../utils/residents';
 import {
   LETTER_TEMPLATE_META,
   buildOfficialLetterNumber,
@@ -37,6 +40,7 @@ import {
   exportPerformanceReportCsv,
   getNextSequenceForCode,
   inferTemplateFromRequestType,
+  openLetterAttachment,
   printOfficialLetterPdf,
   printPerformanceReportPdf,
 } from '../utils/secretariat';
@@ -740,6 +744,7 @@ export default function SecretariatManager({
                       onUpdate={handleUpdateLetterRequest}
                       onPrint={(num) => handlePrintRequest(l, num)}
                       onSaveAgenda={(num) => handleRecordRequestToAgenda(l, num)}
+                      onNotify={onNotify}
                     />
                   ))
                 )}
@@ -1570,6 +1575,7 @@ function RequestLetterCard({
   onUpdate,
   onPrint,
   onSaveAgenda,
+  onNotify,
 }) {
   const [status, setStatus] = useState(letter.status);
   const [letterNumber, setLetterNumber] = useState(letter.letter_number || '');
@@ -1739,6 +1745,68 @@ function RequestLetterCard({
         <span className="text-xs font-bold text-slate-400">Keperluan: </span>
         {letter.purpose}
       </p>
+
+      {/* Berkas Dasar Verifikasi Sekretaris (Scan KK Rumah + Lampiran Pengajuan Privat) */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
+        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-sky-900">
+          <Paperclip className="h-3.5 w-3.5 text-sky-700" />
+          Berkas Verifikasi:
+        </span>
+
+        {household?.kk_document_path ? (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await openKkDocument(household.kk_document_path);
+              } catch (err) {
+                onNotify?.(err.message || 'Gagal membuka Scan KK rumah.', 'error');
+              }
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-800 shadow-2xs hover:bg-emerald-50"
+          >
+            <FileImage className="h-3.5 w-3.5 text-emerald-600" />
+            Lihat Scan KK Rumah
+            <ExternalLink className="h-3 w-3" />
+          </button>
+        ) : (
+          <span className="rounded-lg bg-white/80 px-2 py-0.5 text-[10.5px] font-semibold text-slate-400 ring-1 ring-slate-200">
+            Scan KK Rumah belum ada
+          </span>
+        )}
+
+        {Array.isArray(letter.attachments) && letter.attachments.length > 0 ? (
+          letter.attachments.map((att, idx) => (
+            <button
+              key={att.path || idx}
+              type="button"
+              onClick={async () => {
+                try {
+                  await openLetterAttachment(att.path);
+                } catch (err) {
+                  onNotify?.(err.message || 'Gagal membuka berkas lampiran.', 'error');
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-800 shadow-2xs hover:bg-sky-50"
+            >
+              <Paperclip className="h-3 w-3 text-sky-600" />
+              <span className="max-w-[180px] truncate">
+                {att.label || `Lampiran ${idx + 1}`}
+              </span>
+              {att.size ? (
+                <span className="text-[10px] font-normal text-slate-400">
+                  ({Math.max(1, Math.round(att.size / 1024))} KB)
+                </span>
+              ) : null}
+              <ExternalLink className="h-3 w-3" />
+            </button>
+          ))
+        ) : (
+          <span className="text-[10.5px] text-slate-500">
+            • Tidak ada lampiran tambahan pada pengajuan ini
+          </span>
+        )}
+      </div>
 
       {/* Form Status, Nomor Surat & Catatan */}
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-12">

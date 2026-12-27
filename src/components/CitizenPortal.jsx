@@ -27,6 +27,7 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  Paperclip,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -56,6 +57,12 @@ import {
   uploadKkDocument,
 } from '../utils/residents';
 import { getPermissions } from '../utils/roles';
+import {
+  deleteLetterAttachments,
+  getLetterAttachmentGuide,
+  openLetterAttachment,
+  uploadLetterAttachment,
+} from '../utils/secretariat';
 import LetterLivePreview from './LetterLivePreview';
 
 export default function CitizenPortal({
@@ -137,6 +144,7 @@ export default function CitizenPortal({
   });
   const [submittingLetter, setSubmittingLetter] = useState(false);
   const [showMobilePreview, setShowMobilePreview] = useState(false);
+  const [pendingLetterFiles, setPendingLetterFiles] = useState([]);
 
   const [reportForm, setReportForm] = useState({
     report_type: 'tamu_menginap',
@@ -588,12 +596,51 @@ export default function CitizenPortal({
     }));
   };
 
-  // Submit Letter Request (Self-Service Complete Biodata)
+  const handleAddLetterFiles = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (incoming.length === 0) return;
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    for (const f of incoming) {
+      if (!allowedMimes.includes(f.type)) {
+        onNotify?.('Format lampiran harus berupa Foto (JPG/PNG/WebP) atau PDF.', 'error');
+        return;
+      }
+      if (f.type === 'application/pdf' && f.size > 2 * 1024 * 1024) {
+        onNotify?.(`Ukuran PDF "${f.name}" melebihi batas 2 MB.`, 'error');
+        return;
+      }
+    }
+    setPendingLetterFiles((prev) => {
+      const combined = [...prev, ...incoming];
+      if (combined.length > 3) {
+        onNotify?.('Maksimal 3 berkas pendukung per pengajuan surat.', 'error');
+        return combined.slice(0, 3);
+      }
+      return combined;
+    });
+  };
+
+  const handleRemovePendingLetterFile = (index) => {
+    setPendingLetterFiles((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleOpenMyLetterAttachment = async (path) => {
+    try {
+      await openLetterAttachment(path);
+    } catch (err) {
+      onNotify?.(err.message || 'Gagal membuka berkas lampiran.', 'error');
+    }
+  };
+
+  // Submit Letter Request (Self-Service Complete Biodata + Opsi 1 Smart Attachments)
   const handleSubmitLetter = async (e) => {
     e.preventDefault();
     setSubmittingLetter(true);
+    const uploadedAttachments = [];
     try {
       const isDeathLetter = letterForm.letter_type.toLowerCase().includes('kematian');
+      const hasHouseholdKkScan = Boolean(household?.kk_document_path);
+
       if (!letterForm.applicant_name.trim()) {
         throw new Error('Nama lengkap pemohon / yang diterangkan wajib diisi.');
       }
@@ -608,6 +655,18 @@ export default function CitizenPortal({
       }
       if (isDeathLetter && !letterForm.death_date) {
         throw new Error('Tanggal meninggal wajib diisi untuk Surat Keterangan Kematian.');
+      }
+      // Opsi 1: Mandatory attachment only if household does not have saved KK scan yet
+      if (!hasHouseholdKkScan && pendingLetterFiles.length === 0) {
+        throw new Error(
+          'Rumah Anda belum memiliki Arsip Scan KK di profil rumah. Mohon lampirkan minimal 1 foto/PDF pendukung (misal foto KTP atau KK).'
+        );
+      }
+
+      // Compress & upload supporting files to private bucket letter-attachments
+      for (const file of pendingLetterFiles) {
+        const meta = await uploadLetterAttachment(file, user.id);
+        uploadedAttachments.push(meta);
       }
 
       const birthInfo =
@@ -645,6 +704,7 @@ export default function CitizenPortal({
         letter_type: letterForm.letter_type,
         purpose: letterForm.purpose.trim(),
         applicant_details: applicantDetails,
+        attachments: uploadedAttachments,
       });
       if (error) throw error;
 
@@ -656,22 +716,32 @@ export default function CitizenPortal({
         death_place: '',
         death_cause: 'Sakit',
       }));
+      setPendingLetterFiles([]);
       onNotify?.(
-        'Permohonan surat beserta biodata lengkap berhasil dikirim ke Sekretaris RT.',
+        'Permohonan surat beserta biodata & berkas pendukung berhasil dikirim ke Sekretaris RT.',
         'success'
       );
       await loadPrivateData();
     } catch (err) {
+      if (uploadedAttachments.length > 0) {
+        await deleteLetterAttachments(uploadedAttachments).catch(() => {});
+      }
       onNotify?.(err.message || 'Gagal mengirim permohonan surat.', 'error');
     } finally {
       setSubmittingLetter(false);
     }
   };
 
-  const handleCancelLetter = async (id) => {
+  const handleCancelLetter = async (letterObj) => {
     try {
-      const { error } = await supabase.from('letter_requests').delete().eq('id', id);
+      const { error } = await supabase
+        .from('letter_requests')
+        .delete()
+        .eq('id', letterObj.id);
       if (error) throw error;
+      if (Array.isArray(letterObj.attachments) && letterObj.attachments.length > 0) {
+        await deleteLetterAttachments(letterObj.attachments).catch(() => {});
+      }
       onNotify?.('Permohonan surat dibatalkan.', 'success');
       await loadPrivateData();
     } catch (err) {
@@ -1987,6 +2057,113 @@ export default function CitizenPortal({
                   />
                 </div>
 
+                {/* 5. Lampiran Berkas Pendukung (Opsi 1: Cerdas & Privat) */}
+                {(() => {
+                  const guide = getLetterAttachmentGuide(letterForm.letter_type);
+                  const hasHouseholdKkScan = Boolean(household?.kk_document_path);
+                  return (
+                    <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                          <Paperclip className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>
+                            5. Lampiran Berkas Pendukung{' '}
+                            {hasHouseholdKkScan ? '(Disarankan)' : '(Wajib min. 1 berkas *)'}
+                          </span>
+                        </label>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">
+                          Maks. 3 Foto / PDF
+                        </span>
+                      </div>
+
+                      {/* Panduan Dinamis Sesuai Jenis Surat */}
+                      <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-950">
+                        <p className="font-bold">Saran berkas: {guide.recommendedDocs}</p>
+                        <p className="mt-0.5 text-sky-800/90">{guide.note}</p>
+                      </div>
+
+                      {/* Status Integrasi dengan Arsip Scan KK Rumah (Opsi 1) */}
+                      {hasHouseholdKkScan ? (
+                        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-900">
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          <span>
+                            <strong>Scan KK rumah Anda sudah tersimpan</strong> &amp; dapat dilihat
+                            Sekretaris RT (tidak perlu unggah ulang KK). Cukup lampirkan berkas
+                            tambahan seperti KTP / Surat RS bila ada.
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          <span>
+                            Rumah Anda belum mengunggah Scan KK di tab <em>Data Keluarga</em>.{' '}
+                            <strong>Wajib melampirkan minimal 1 foto/PDF pendukung</strong> (misal
+                            foto KTP atau KK) untuk dasar verifikasi Sekretaris RT.
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Daftar File yang Akan Diunggah */}
+                      {pendingLetterFiles.length > 0 && (
+                        <div className="space-y-1.5">
+                          {pendingLetterFiles.map((f, idx) => (
+                            <div
+                              key={`${f.name}-${idx}`}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Paperclip className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                <span className="truncate font-semibold text-slate-800">
+                                  {f.name}
+                                </span>
+                                <span className="shrink-0 text-[10px] text-slate-400">
+                                  ({Math.max(1, Math.round(f.size / 1024))} KB)
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleRemovePendingLetterFile(idx)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                title="Hapus lampiran ini"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Tombol Pilih Foto Kamera / Galeri / PDF */}
+                      {pendingLetterFiles.length < 3 && (
+                        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-white px-3 py-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50">
+                          <Upload className="h-4 w-4 text-emerald-600" />
+                          <span>
+                            {pendingLetterFiles.length === 0
+                              ? 'Ambil Foto Kamera / Pilih Berkas (JPG, PNG, PDF)'
+                              : '+ Tambah Berkas Pendukung Lainnya'}
+                          </span>
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleAddLetterFiles(e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+
+                      <p className="text-[10.5px] text-slate-500">
+                        <Lock className="mr-1 inline h-3 w-3 text-emerald-600" />
+                        Terenkripsi privat (hanya diakses Anda, Sekretaris RT &amp; Ketua RT). Foto
+                        kamera HP otomatis dikompres agar cepat terunggah.
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 {/* Tombol Toggle Pratinjau Khusus HP & Tablet */}
                 <div className="lg:hidden">
                   <button
@@ -2123,6 +2300,29 @@ export default function CitizenPortal({
                           {l.purpose}
                         </p>
 
+                        {/* Lampiran Berkas Pendukung Saya */}
+                        {Array.isArray(l.attachments) && l.attachments.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10.5px] font-bold text-slate-400">
+                              Lampiran:
+                            </span>
+                            {l.attachments.map((att, idx) => (
+                              <button
+                                key={att.path || idx}
+                                type="button"
+                                onClick={() => handleOpenMyLetterAttachment(att.path)}
+                                className="inline-flex max-w-full items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-50"
+                              >
+                                <Paperclip className="h-3 w-3 shrink-0 text-sky-600" />
+                                <span className="max-w-[160px] truncate">
+                                  {att.label || `Berkas ${idx + 1}`}
+                                </span>
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                         {/* Status Explanation & Admin Notes (Opsi A) */}
                         <div
                           className={`mt-3 rounded-xl border p-3 text-xs ${
@@ -2152,7 +2352,7 @@ export default function CitizenPortal({
                           <div className="mt-3 flex justify-end">
                             <button
                               type="button"
-                              onClick={() => handleCancelLetter(l.id)}
+                              onClick={() => handleCancelLetter(l)}
                               className="text-xs font-semibold text-rose-600 hover:underline"
                             >
                               Batalkan Pengajuan

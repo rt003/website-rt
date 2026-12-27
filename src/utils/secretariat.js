@@ -1,3 +1,4 @@
+import { supabase } from '../lib/supabase';
 import { formatDate, formatPeriodMonth } from './format';
 
 export const ROMAN_MONTHS = [
@@ -475,4 +476,168 @@ export function printPerformanceReportPdf({ reports, periodMonth, rtProfile, off
 </body>
 </html>`);
   win.document.close();
+}
+
+// =====================================================================
+// PRIVATE SUPPORTING DOCUMENT HELPERS FOR LETTER REQUESTS
+// (Bucket: letter-attachments, with automatic mobile camera compression)
+// =====================================================================
+
+const LETTER_ATTACHMENT_BUCKET = 'letter-attachments';
+const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2 MB post-compression / PDF
+
+export function getLetterAttachmentGuide(letterType) {
+  const s = String(letterType || '').toLowerCase();
+  if (s.includes('kematian')) {
+    return {
+      recommendedDocs: 'Foto/PDF Surat Keterangan Kematian dari RS/Dokter/Puskesmas & KTP Almarhum',
+      note: 'Membantu Sekretaris memverifikasi hari, jam, dan tempat wafat secara akurat.',
+    };
+  }
+  if (s.includes('belum menikah') || s.includes('janda') || s.includes('duda')) {
+    return {
+      recommendedDocs: 'Foto KTP Pemohon (+ Akta Cerai / Akta Kematian Pasangan bagi Janda/Duda)',
+      note: 'Pastikan NIK dan status perkawinan terlihat jelas.',
+    };
+  }
+  if (s.includes('domisili')) {
+    return {
+      recommendedDocs: 'Foto KTP Pemohon (+ bukti sewa/keterangan pemilik bagi warga kontrak baru)',
+      note: 'Digunakan untuk pencocokan alamat hunian di wilayah RT 003.',
+    };
+  }
+  if (s.includes('renovasi') || s.includes('pembangunan')) {
+    return {
+      recommendedDocs: 'Foto KTP Penanggung Jawab / Sketsa singkat rencana pekerjaan',
+      note: 'Sesuai tata tertib ketertiban & kebersihan lingkungan RT 003.',
+    };
+  }
+  if (s.includes('acara') || s.includes('jalan') || s.includes('fasos')) {
+    return {
+      recommendedDocs: 'Foto KTP Penanggung Jawab Acara / Denah titik kegiatan',
+      note: 'Memudahkan koordinasi keamanan & ketertiban warga sekitar.',
+    };
+  }
+  if (s.includes('pindah')) {
+    return {
+      recommendedDocs: 'Foto KTP & KK anggota keluarga yang mengajukan pindah',
+      note: 'Untuk pemutakhiran Buku Induk & laporan mutasi penduduk RT 003.',
+    };
+  }
+  return {
+    recommendedDocs: 'Foto KTP Pemohon (atau Surat Kehilangan Kepolisian bila KTP hilang)',
+    note: 'Mempercepat verifikasi NIK dan biodata sebelum diparaf Sekretaris RT.',
+  };
+}
+
+export async function compressImageForAttachment(file) {
+  if (!file) throw new Error('Berkas tidak ditemukan.');
+  const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (!allowedMimes.includes(file.type)) {
+    throw new Error('Format berkas harus berupa Foto (JPG/PNG/WebP) atau PDF.');
+  }
+
+  // Keep PDF as-is (validate max 2 MB)
+  if (file.type === 'application/pdf') {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      throw new Error('Ukuran berkas PDF maksimal 2 MB.');
+    }
+    return file;
+  }
+
+  // If image is already small (< 380 KB), skip canvas re-encoding
+  if (file.size <= 380 * 1024) {
+    return file;
+  }
+
+  // Compress large mobile camera photos down to crisp <= 1600px JPEG (~250-450 KB)
+  const bitmapUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal membaca gambar untuk kompresi.'));
+      el.src = bitmapUrl;
+    });
+
+    const maxDim = 1600;
+    let width = img.naturalWidth || img.width;
+    let height = img.naturalHeight || img.height;
+    if (width > maxDim || height > maxDim) {
+      const ratio = Math.min(maxDim / width, maxDim / height);
+      width = Math.round(width * ratio);
+      height = Math.round(height * ratio);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.82)
+    );
+    if (!blob) return file;
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'lampiran';
+    const compressedFile = new File([blob], `${baseName}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+
+    if (compressedFile.size > MAX_ATTACHMENT_BYTES) {
+      throw new Error('Ukuran foto setelah kompresi masih di atas 2 MB. Pilih foto lain.');
+    }
+    return compressedFile;
+  } finally {
+    URL.revokeObjectURL(bitmapUrl);
+  }
+}
+
+export async function uploadLetterAttachment(file, userId) {
+  if (!userId) throw new Error('Sesi login tidak ditemukan.');
+  const processed = await compressImageForAttachment(file);
+  const cleanName = processed.name
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 60);
+  const storagePath = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${cleanName}`;
+
+  const { error } = await supabase.storage
+    .from(LETTER_ATTACHMENT_BUCKET)
+    .upload(storagePath, processed, {
+      cacheControl: '3600',
+      upsert: true,
+      contentType: processed.type,
+    });
+  if (error) throw error;
+
+  return {
+    path: storagePath,
+    label: file.name,
+    mime: processed.type,
+    size: processed.size,
+    uploaded_at: new Date().toISOString(),
+  };
+}
+
+export async function openLetterAttachment(path) {
+  if (!path) throw new Error('Path lampiran kosong.');
+  const { data, error } = await supabase.storage
+    .from(LETTER_ATTACHMENT_BUCKET)
+    .createSignedUrl(path, 600);
+  if (error) throw error;
+  if (!data?.signedUrl) throw new Error('Gagal membuat tautan aman lampiran.');
+  window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+}
+
+export async function deleteLetterAttachments(attachments = []) {
+  const paths = (attachments || []).map((a) => a?.path).filter(Boolean);
+  if (paths.length === 0) return;
+  await supabase.storage.from(LETTER_ATTACHMENT_BUCKET).remove(paths);
 }

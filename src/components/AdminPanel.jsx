@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Eye,
   Lock,
+  BellRing,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -248,6 +249,7 @@ export default function AdminPanel({
   };
 
   const pendingLetters = letters.filter((l) => l.status === 'diajukan').length;
+  const waitingTtdLetters = letters.filter((l) => l.status === 'menunggu_ttd').length;
   const pendingBills = bills.filter((b) => b.status === 'menunggu_verifikasi').length;
   const newReports = reports.filter((r) => r.status === 'baru').length;
 
@@ -302,7 +304,8 @@ export default function AdminPanel({
       label: perms.canManageLetters ? 'Sekretariat' : 'Aspirasi',
       subtitle: perms.canManageLetters ? 'Surat, Agenda & Kinerja' : 'Saran & Kinerja',
       icon: FileCheck2,
-      badge: (perms.canManageLetters ? pendingLetters : 0) + newReports,
+      badge:
+        (perms.canManageLetters ? pendingLetters + waitingTtdLetters : 0) + newReports,
     });
   }
 
@@ -356,6 +359,34 @@ export default function AdminPanel({
           </button>
         </div>
       </div>
+
+      {/* Notifikasi Khusus Ketua RT & Sekretaris: Surat Sudah Diparaf Menunggu TTD Ketua RT */}
+      {perms.canManageLetters && waitingTtdLetters > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-emerald-50/70 px-4 py-3.5 shadow-sm sm:px-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+              <BellRing className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
+                Notifikasi Workflow Tanda Tangan Ketua RT
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-slate-900">
+                Ada <span className="text-indigo-700">{waitingTtdLetters} surat warga</span> yang
+                sudah diverifikasi, dicetak &amp; diparaf Sekretaris — Menunggu Tanda Tangan &amp;
+                Stempel Ketua RT.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubTab('layanan')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700"
+          >
+            Buka Daftar Menunggu TTD →
+          </button>
+        </div>
+      )}
 
       {/* Sleek Symmetrical Dashboard Card Navigation */}
       <div className="rounded-2xl border border-emerald-100 bg-white p-2 shadow-sm">

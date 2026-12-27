@@ -106,10 +106,46 @@ export const IPL_STATUS_META = {
 };
 
 export const LETTER_STATUS_META = {
-  diajukan: { label: 'Diajukan', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
-  diproses: { label: 'Sedang Diproses', badge: 'bg-sky-100 text-sky-800 border-sky-200' },
-  selesai: { label: 'Selesai', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
-  ditolak: { label: 'Ditolak', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
+  diajukan: {
+    label: 'Diajukan Warga',
+    shortLabel: 'Diajukan',
+    step: 1,
+    badge: 'bg-amber-100 text-amber-800 border-amber-200',
+    citizenHint:
+      'Permohonan surat Anda telah diterima sistem dan menunggu pemeriksaan data oleh Sekretaris RT.',
+  },
+  diproses: {
+    label: 'Diproses Sekretaris',
+    shortLabel: 'Verifikasi',
+    step: 2,
+    badge: 'bg-sky-100 text-sky-800 border-sky-200',
+    citizenHint:
+      'Data & kelengkapan Anda sedang diverifikasi dan disiapkan penomorannya oleh Sekretaris RT.',
+  },
+  menunggu_ttd: {
+    label: 'Diparaf Sekretaris — Menunggu TTD Ketua RT',
+    shortLabel: 'Menunggu TTD Ketua RT',
+    step: 3,
+    badge: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    citizenHint:
+      'Surat Anda telah diverifikasi, dicetak, dan diparaf oleh Sekretaris RT serta siap untuk penandatanganan & stempel Ketua RT. Lihat catatan Sekretaris di bawah untuk teknis pengambilan/penandatanganan.',
+  },
+  selesai: {
+    label: 'Selesai — Sudah Ditandatangani Ketua RT',
+    shortLabel: 'Selesai & Siap Diambil',
+    step: 4,
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    citizenHint:
+      'Surat resmi Anda telah ditandatangani Ketua RT dan selesai diproses. Silakan hubungi Sekretaris RT (Blok F/14) atau Ketua RT (Blok E/11) apabila belum diterima.',
+  },
+  ditolak: {
+    label: 'Ditolak / Perlu Perbaikan',
+    shortLabel: 'Perlu Perbaikan',
+    step: 0,
+    badge: 'bg-rose-100 text-rose-800 border-rose-200',
+    citizenHint:
+      'Permohonan belum dapat diproses. Mohon periksa catatan dari Pengurus RT di bawah ini.',
+  },
 };
 
 export const REPORT_TYPE_LABELS = {
@@ -137,10 +173,13 @@ export const LETTER_TYPES = [
   'Surat Pengantar Pindah Keluar Wilayah',
 ];
 
-export function formatWhatsAppLink(phone) {
+export function formatWhatsAppLink(phone, text = '') {
   if (!phone) return null;
-  const digits = phone.replace(/\D/g, '');
+  const digits = String(phone).replace(/\D/g, '');
   if (!digits) return null;
   const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+  if (text) {
+    return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+  }
   return `https://wa.me/${normalized}`;
 }

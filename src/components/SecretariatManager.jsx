@@ -14,6 +14,11 @@ import {
   BookmarkPlus,
   Edit3,
   X,
+  BellRing,
+  MessageCircle,
+  PenTool,
+  CheckCheck,
+  UserCheck,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -22,7 +27,9 @@ import {
   REPORT_TYPE_LABELS,
   formatDate,
   formatPeriodMonth,
+  formatWhatsAppLink,
 } from '../utils/format';
+import { maskNik } from '../utils/residents';
 import {
   LETTER_TEMPLATE_META,
   buildOfficialLetterNumber,
@@ -96,6 +103,8 @@ export default function SecretariatManager({
 
   // Resident Reports Filter
   const [reportStatusFilter, setReportStatusFilter] = useState('all');
+  // Letter Requests Filter
+  const [requestStatusFilter, setRequestStatusFilter] = useState('all');
 
   const loadSecretariatData = useCallback(async () => {
     setLoadingExtra(true);
@@ -156,19 +165,47 @@ export default function SecretariatManager({
     return map;
   }, [allMembers]);
 
-  // Update resident letter request
-  const handleUpdateLetterRequest = async (letterId, status, letterNumber, adminNotes) => {
+  const householdById = useMemo(() => {
+    const map = new Map();
+    for (const h of households || []) {
+      map.set(h.id, h);
+    }
+    return map;
+  }, [households]);
+
+  // Update resident letter request (with paraf & Ketua RT sign-off tracking)
+  const handleUpdateLetterRequest = async (
+    letterId,
+    status,
+    letterNumber,
+    adminNotes,
+    handoverMode = null
+  ) => {
     try {
+      const payload = {
+        status,
+        letter_number: letterNumber?.trim() || null,
+        admin_notes: adminNotes?.trim() || null,
+      };
+      if (handoverMode !== undefined) {
+        payload.handover_mode = handoverMode || null;
+      }
+      if (status === 'menunggu_ttd') {
+        payload.paraf_at = new Date().toISOString();
+        payload.paraf_by = user?.id || null;
+      }
+      if (status === 'selesai') {
+        payload.signed_at = new Date().toISOString();
+        payload.signed_by = user?.id || null;
+      }
+
       const { error } = await supabase
         .from('letter_requests')
-        .update({
-          status,
-          letter_number: letterNumber?.trim() || null,
-          admin_notes: adminNotes?.trim() || null,
-        })
+        .update(payload)
         .eq('id', letterId);
       if (error) throw error;
-      onNotify?.('Status permohonan surat diperbarui.', 'success');
+      const statusLabel = LETTER_STATUS_META[status]?.label || status;
+      onNotify?.(`Status surat diperbarui ke: ${statusLabel}.`, 'success');
       await onReloadAdmin?.();
     } catch (err) {
       onNotify?.(err.message || 'Gagal memperbarui surat.', 'error');
@@ -185,42 +222,63 @@ export default function SecretariatManager({
     return buildOfficialLetterNumber(code, seq, today);
   };
 
-  // Build printable letter object from a resident request (auto-enriching from KK member if found)
+  // Build printable letter object from a resident request (prioritizing citizen self-filled biodata)
   const buildLetterFromRequest = (req, overrideNumber = null) => {
     const tpl = inferTemplateFromRequestType(req.letter_type);
+    const d = req.applicant_details || {};
     const houseMembers = req.household_id
       ? membersByHousehold.get(req.household_id) || []
       : [];
     const matchedMember =
+      (d.member_id && houseMembers.find((m) => m.id === d.member_id)) ||
       houseMembers.find(
         (m) => m.full_name.toLowerCase() === (req.applicant_name || '').toLowerCase()
-      ) || houseMembers[0];
+      ) ||
+      houseMembers[0];
+
+    const birthInfo =
+      d.birth_info && d.birth_info !== '-'
+        ? d.birth_info
+        : d.birth_place || d.birth_date
+        ? `${d.birth_place || '-'}, ${d.birth_date ? formatDate(d.birth_date) : '-'}`
+        : matchedMember
+        ? `${matchedMember.birth_place || '-'}, ${
+            matchedMember.birth_date
+              ? formatDate(matchedMember.birth_date)
+              : matchedMember.birth_year || '-'
+          }`
+        : '-';
+
+    const extraMeta =
+      tpl === 'surat_kematian'
+        ? {
+            death_date: d.death_date || '',
+            death_time: d.death_time || '',
+            death_place: d.death_place || '',
+            death_cause: d.death_cause || 'Sakit',
+          }
+        : {};
 
     return {
       template_type: tpl,
       letter_date: new Date().toISOString().slice(0, 10),
       letter_number: overrideNumber || req.letter_number || suggestNumberForRequest(req),
       subject: req.letter_type,
-      recipient_name: matchedMember?.full_name || req.applicant_name,
-      recipient_nik: matchedMember?.nik || '-',
+      recipient_name: req.applicant_name || matchedMember?.full_name || '-',
+      recipient_nik: d.nik || matchedMember?.nik || '-',
       recipient_gender:
-        matchedMember?.gender === 'P'
+        d.gender ||
+        (matchedMember?.gender === 'P'
           ? 'Perempuan'
           : matchedMember?.gender === 'L'
           ? 'Laki-Laki'
-          : '-',
-      recipient_birth_info: matchedMember
-        ? `${matchedMember.birth_place || '-'}, ${
-            matchedMember.birth_date
-              ? formatDate(matchedMember.birth_date)
-              : matchedMember.birth_year || '-'
-          }`
-        : '-',
-      recipient_religion: matchedMember?.religion || 'Islam',
-      recipient_occupation: matchedMember?.occupation || '-',
+          : '-'),
+      recipient_birth_info: birthInfo,
+      recipient_religion: d.religion || matchedMember?.religion || 'Islam',
+      recipient_occupation: d.occupation || matchedMember?.occupation || '-',
       recipient_address: req.house_address,
       content: req.purpose,
-      extra_meta: {},
+      extra_meta: extraMeta,
     };
   };
 
@@ -256,6 +314,7 @@ export default function SecretariatManager({
         recipient_occupation: letterObj.recipient_occupation,
         recipient_address: letterObj.recipient_address,
         content: letterObj.content,
+        extra_meta: letterObj.extra_meta || {},
         linked_request_id: req.id,
         created_by: user.id,
       });
@@ -577,43 +636,118 @@ export default function SecretariatManager({
       )}
 
       {/* ===================================================================
-          SUBTAB 1: PERMOHONAN SURAT WARGA + AUTO NOMOR + CETAK PDF
+          SUBTAB 1: PERMOHONAN SURAT WARGA + AUTO NOMOR + PARAF + NOTIF KETUA RT
           =================================================================== */}
-      {innerTab === 'permohonan' && perms.canManageLetters && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900">
-                Permohonan Surat Masuk dari Warga ({letters.length})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Dilengkapi cek otomatis tunggakan IPL (ART Pasal 5), penomoran otomatis RT
-                003, dan cetak PDF berkop resmi.
-              </p>
+      {innerTab === 'permohonan' && perms.canManageLetters && (() => {
+        const waitingTtdCount = letters.filter((l) => l.status === 'menunggu_ttd').length;
+        const submittedCount = letters.filter((l) => l.status === 'diajukan').length;
+        const filteredLetters =
+          requestStatusFilter === 'all'
+            ? letters
+            : letters.filter((l) => l.status === requestStatusFilter);
+
+        return (
+          <div className="space-y-4">
+            {/* Banner Notifikasi Ketua RT */}
+            {waitingTtdCount > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-emerald-50/70 p-4 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                    <BellRing className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-extrabold text-indigo-900">
+                      {waitingTtdCount} Surat Sudah Diparaf Sekretaris — Menunggu TTD Ketua RT
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-600">
+                      Setelah surat fisik ditandatangani &amp; distempel Ketua RT, tekan tombol{' '}
+                      <strong>&ldquo;Tandai Sudah TTD Ketua RT (Selesai)&rdquo;</strong> agar status
+                      di Portal Warga langsung terbarui.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRequestStatusFilter(
+                      requestStatusFilter === 'menunggu_ttd' ? 'all' : 'menunggu_ttd'
+                    )
+                  }
+                  className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                >
+                  {requestStatusFilter === 'menunggu_ttd'
+                    ? 'Tampilkan Semua Surat'
+                    : `Filter Menunggu TTD (${waitingTtdCount})`}
+                </button>
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Permohonan Surat Masuk dari Warga ({letters.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Alur: Cek biodata mandiri warga &amp; IPL → Auto Nomor &amp; Cetak PDF →
+                    Paraf Sekretaris &amp; WA Ketua RT → TTD Ketua RT (Selesai).
+                  </p>
+                </div>
+
+                {/* Filter Status */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all', label: `Semua (${letters.length})` },
+                    { id: 'diajukan', label: `Diajukan (${submittedCount})` },
+                    { id: 'menunggu_ttd', label: `Menunggu TTD RT (${waitingTtdCount})` },
+                    {
+                      id: 'selesai',
+                      label: `Selesai (${letters.filter((l) => l.status === 'selesai').length})`,
+                    },
+                  ].map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setRequestStatusFilter(chip.id)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        requestStatusFilter === chip.id
+                          ? 'bg-emerald-700 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-4">
+                {filteredLetters.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-400">
+                    {letters.length === 0
+                      ? 'Belum ada permohonan surat yang diajukan warga.'
+                      : 'Tidak ada surat pada filter status ini.'}
+                  </p>
+                ) : (
+                  filteredLetters.map((l) => (
+                    <RequestLetterCard
+                      key={l.id}
+                      letter={l}
+                      rtProfile={rtProfile}
+                      household={l.household_id ? householdById.get(l.household_id) : null}
+                      unpaidCount={l.household_id ? arrearsByHousehold.get(l.household_id) || 0 : 0}
+                      onSuggestNumber={() => suggestNumberForRequest(l)}
+                      onUpdate={handleUpdateLetterRequest}
+                      onPrint={(num) => handlePrintRequest(l, num)}
+                      onSaveAgenda={(num) => handleRecordRequestToAgenda(l, num)}
+                    />
+                  ))
+                )}
+              </div>
             </div>
           </div>
-
-          <div className="mt-4 space-y-4">
-            {letters.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-400">
-                Belum ada permohonan surat yang diajukan warga.
-              </p>
-            ) : (
-              letters.map((l) => (
-                <RequestLetterCard
-                  key={l.id}
-                  letter={l}
-                  unpaidCount={l.household_id ? arrearsByHousehold.get(l.household_id) || 0 : 0}
-                  onSuggestNumber={() => suggestNumberForRequest(l)}
-                  onUpdate={handleUpdateLetterRequest}
-                  onPrint={(num) => handlePrintRequest(l, num)}
-                  onSaveAgenda={(num) => handleRecordRequestToAgenda(l, num)}
-                />
-              ))
-            )}
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ===================================================================
           SUBTAB 2: BUKU AGENDA SURAT KELUAR & GENERATOR SURAT RESMI
@@ -1429,6 +1563,8 @@ export default function SecretariatManager({
 
 function RequestLetterCard({
   letter,
+  rtProfile,
+  household,
   unpaidCount,
   onSuggestNumber,
   onUpdate,
@@ -1438,10 +1574,94 @@ function RequestLetterCard({
   const [status, setStatus] = useState(letter.status);
   const [letterNumber, setLetterNumber] = useState(letter.letter_number || '');
   const [notes, setNotes] = useState(letter.admin_notes || '');
+  const [handoverMode, setHandoverMode] = useState(letter.handover_mode || '');
+
+  useEffect(() => {
+    setStatus(letter.status);
+    setLetterNumber(letter.letter_number || '');
+    setNotes(letter.admin_notes || '');
+    setHandoverMode(letter.handover_mode || '');
+  }, [letter.status, letter.letter_number, letter.admin_notes, letter.handover_mode]);
+
   const meta = LETTER_STATUS_META[letter.status] || LETTER_STATUS_META.diajukan;
+  const d = letter.applicant_details || {};
+  const hasSelfBiodata = Boolean(d.nik || d.birth_info || d.occupation || d.gender);
+  const citizenPhone = d.phone || household?.phone || '';
+  const ketuaPhone = rtProfile?.phone_ketua || '0812-8853-0574';
+
+  const iplSummaryText =
+    unpaidCount >= 3
+      ? `Menunggak ${unpaidCount} bulan (Perlu perhatian ART Pasal 5)`
+      : unpaidCount > 0
+      ? `Belum bayar ${unpaidCount} bulan`
+      : 'Tertib / Lancar';
+
+  const handoverTextForKetua =
+    handoverMode === 'ambil_bawa_ketua'
+      ? 'Warga akan mengambil cetakan surat yang sudah diparaf di Blok F/14 untuk mohon tanda tangan & stempel Bapak di Blok E/11.'
+      : 'Surat yang sudah diparaf akan saya antar/koordinasikan untuk mohon tanda tangan & stempel Bapak.';
+
+  const waToKetuaUrl = formatWhatsAppLink(
+    ketuaPhone,
+    `Assalamu'alaikum Pak Ketua RT,\n\nIzin menyampaikan permohonan surat warga berikut telah diverifikasi, diberi nomor, dicetak, dan diparaf Sekretaris:\n• Nomor Surat: ${
+      letterNumber || '(belum diisi)'
+    }\n• Jenis Surat: ${letter.letter_type}\n• Pemohon: ${letter.applicant_name} (${
+      letter.house_address
+    })\n• Keperluan: ${letter.purpose}\n• Status IPL: ${iplSummaryText}\n\n${handoverTextForKetua}\n\nSetelah ditandatangani, mohon berkenan menekan "Tandai Sudah TTD Ketua RT (Selesai)" di Portal RT:\nhttps://rt003.github.io/website-rt/#admin\n\nTerima kasih Pak.`
+  );
+
+  const waToCitizenUrl = citizenPhone
+    ? formatWhatsAppLink(
+        citizenPhone,
+        status === 'selesai'
+          ? `Assalamu'alaikum Bapak/Ibu ${letter.applicant_name},\n\nKami informasikan bahwa *${
+              letter.letter_type
+            }* (Nomor: *${
+              letterNumber || '-'
+            }*) telah selesai ditandatangani Ketua RT 003 / RW 06 dan siap diambil.\n\n${
+              notes
+                ? `Catatan Pengurus: ${notes}\n\n`
+                : 'Silakan hubungi Sekretaris RT (Blok F/14) atau Ketua RT (Blok E/11) untuk pengambilan surat fisik.\n\n'
+            }Terima kasih.\nPengurus RT 003 / RW 06 Taman Cipondoh Permai`
+          : `Assalamu'alaikum Bapak/Ibu ${letter.applicant_name},\n\nTerkait permohonan *${
+              letter.letter_type
+            }* (Nomor: *${
+              letterNumber || '-'
+            }*), surat telah diverifikasi, dicetak, dan diparaf oleh Sekretaris RT.\n\n${
+              notes ||
+              'Saat ini surat memasuki tahap penandatanganan & stempel oleh Ketua RT (Blok E/11).'
+            }\n\nTerima kasih.\nSekretaris RT 003 / RW 06 Taman Cipondoh Permai`
+      )
+    : null;
+
+  const applyPresetAmbilBawaKetua = () => {
+    const nextNum = letterNumber || onSuggestNumber();
+    setLetterNumber(nextNum);
+    setStatus('menunggu_ttd');
+    setHandoverMode('ambil_bawa_ketua');
+    setNotes(
+      'Cetakan surat yang sudah diparaf dapat diambil di rumah Sekretaris (Blok F/14) untuk dimintakan tanda tangan & stempel Ketua RT (Blok E/11). Kami sudah mengabari Pak Ketua RT.'
+    );
+  };
+
+  const applyPresetDiurusPengurus = () => {
+    const nextNum = letterNumber || onSuggestNumber();
+    setLetterNumber(nextNum);
+    setStatus('menunggu_ttd');
+    setHandoverMode('diurus_pengurus');
+    setNotes(
+      'Surat telah dicetak & diparaf Sekretaris dan sedang kami koordinasikan penandatanganannya ke Ketua RT. Akan kami kabari kembali segera setelah siap diambil.'
+    );
+  };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4 text-xs">
+    <div
+      className={`rounded-2xl border p-4 text-xs transition ${
+        letter.status === 'menunggu_ttd'
+          ? 'border-indigo-200 bg-indigo-50/30'
+          : 'border-slate-200 bg-slate-50/40'
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-sm font-extrabold text-slate-900">{letter.letter_type}</p>
@@ -1472,23 +1692,69 @@ function RequestLetterCard({
         </div>
       </div>
 
+      {/* Ringkasan Biodata Mandiri Isian Warga */}
+      {hasSelfBiodata && (
+        <div className="mt-2.5 rounded-xl border border-emerald-100 bg-white p-3">
+          <p className="mb-1.5 flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+            <UserCheck className="h-3.5 w-3.5" />
+            Biodata Mandiri Isian Warga (Otomatis Masuk Cetakan PDF)
+          </p>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-1 text-[11px] text-slate-700 sm:grid-cols-2 lg:grid-cols-3">
+            <p>
+              <span className="text-slate-400">NIK:</span>{' '}
+              <strong className="font-mono">{d.nik ? maskNik(d.nik) : '-'}</strong>
+            </p>
+            <p>
+              <span className="text-slate-400">JK / Agama:</span>{' '}
+              <strong>
+                {d.gender || '-'} • {d.religion || 'Islam'}
+              </strong>
+            </p>
+            <p>
+              <span className="text-slate-400">TTL:</span>{' '}
+              <strong>{d.birth_info || '-'}</strong>
+            </p>
+            <p>
+              <span className="text-slate-400">Pekerjaan:</span>{' '}
+              <strong>{d.occupation || '-'}</strong>
+            </p>
+            <p>
+              <span className="text-slate-400">WA Pemohon:</span>{' '}
+              <strong>{citizenPhone || '-'}</strong>
+            </p>
+            {d.death_date && (
+              <p className="text-rose-800">
+                <span className="text-rose-500">Wafat:</span>{' '}
+                <strong>
+                  {formatDate(d.death_date)} {d.death_time ? `(${d.death_time})` : ''} •{' '}
+                  {d.death_place || '-'} ({d.death_cause || '-'})
+                </strong>
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       <p className="mt-2 rounded-xl bg-white p-3 text-sm text-slate-700 ring-1 ring-slate-100">
+        <span className="text-xs font-bold text-slate-400">Keperluan: </span>
         {letter.purpose}
       </p>
 
+      {/* Form Status, Nomor Surat & Catatan */}
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-12">
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 sm:col-span-3"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-semibold sm:col-span-4"
         >
-          <option value="diajukan">Diajukan</option>
-          <option value="diproses">Sedang Diproses</option>
-          <option value="selesai">Selesai</option>
-          <option value="ditolak">Ditolak</option>
+          <option value="diajukan">1. Diajukan Warga</option>
+          <option value="diproses">2. Diproses Sekretaris</option>
+          <option value="menunggu_ttd">3. Diparaf Sekretaris (Menunggu TTD Ketua RT)</option>
+          <option value="selesai">4. Selesai (Sudah TTD Ketua RT)</option>
+          <option value="ditolak">Ditolak / Perlu Perbaikan</option>
         </select>
 
-        <div className="flex gap-1.5 sm:col-span-5">
+        <div className="flex gap-1.5 sm:col-span-4">
           <input
             type="text"
             value={letterNumber}
@@ -1516,30 +1782,111 @@ function RequestLetterCard({
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => onPrint(letterNumber)}
-          className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-50"
-        >
-          <Printer className="h-3.5 w-3.5" />
-          Cetak PDF Resmi
-        </button>
-        <button
-          type="button"
-          onClick={() => onSaveAgenda(letterNumber)}
-          className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 font-bold text-sky-800 hover:bg-sky-100"
-        >
-          <BookmarkPlus className="h-3.5 w-3.5" />
-          Catat ke Agenda
-        </button>
-        <button
-          type="button"
-          onClick={() => onUpdate(letter.id, status, letterNumber, notes)}
-          className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800"
-        >
-          Simpan Status
-        </button>
+      {/* 2 Tombol Catatan Cepat Paraf Sekretaris (Fleksibel) */}
+      {letter.status !== 'selesai' && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-white/90 px-3 py-2 ring-1 ring-slate-200/80">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+            <PenTool className="h-3 w-3 text-indigo-600" />
+            Catatan Cepat Paraf Sekretaris:
+          </span>
+          <button
+            type="button"
+            onClick={applyPresetAmbilBawaKetua}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              handoverMode === 'ambil_bawa_ketua'
+                ? 'border-indigo-400 bg-indigo-100 text-indigo-900'
+                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
+            }`}
+          >
+            Opsi 1: Warga Ambil di Blok F/14 → TTD Ketua RT (E/11)
+          </button>
+          <button
+            type="button"
+            onClick={applyPresetDiurusPengurus}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              handoverMode === 'diurus_pengurus'
+                ? 'border-indigo-400 bg-indigo-100 text-indigo-900'
+                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
+            }`}
+          >
+            Opsi 2: Diuruskan Pengurus ke Ketua RT (Berduka/Lansia/Non-Urgent)
+          </button>
+        </div>
+      )}
+
+      {/* Aksi Cetak, Agenda, Notif WA & Simpan */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {waToKetuaUrl && (
+            <a
+              href={waToKetuaUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 font-bold text-indigo-800 hover:bg-indigo-100"
+              title="Kirim notifikasi WhatsApp ke Ketua RT bahwa surat sudah dicetak & diparaf Sekretaris"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Notif WA Ketua RT
+            </a>
+          )}
+          {waToCitizenUrl && (
+            <a
+              href={waToCitizenUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-100"
+              title="Kabari warga melalui WhatsApp"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Kabari Warga via WA
+            </a>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onPrint(letterNumber)}
+            className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Cetak PDF Resmi
+          </button>
+          <button
+            type="button"
+            onClick={() => onSaveAgenda(letterNumber)}
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 font-bold text-sky-800 hover:bg-sky-100"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            Catat ke Agenda
+          </button>
+          {letter.status === 'menunggu_ttd' && (
+            <button
+              type="button"
+              onClick={() =>
+                onUpdate(
+                  letter.id,
+                  'selesai',
+                  letterNumber,
+                  notes ||
+                    'Surat telah ditandatangani & distempel Ketua RT 003 / RW 06 dan selesai diproses.',
+                  handoverMode
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white shadow-sm hover:bg-emerald-700"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              Tandai Sudah TTD Ketua RT (Selesai)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onUpdate(letter.id, status, letterNumber, notes, handoverMode)}
+            className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white hover:bg-teal-800"
+          >
+            Simpan Status
+          </button>
+        </div>
       </div>
     </div>
   );

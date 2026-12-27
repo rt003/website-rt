@@ -32,7 +32,11 @@ import {
   formatPeriodMonth,
   formatRupiah,
   formatWhatsAppLink,
+  getCurrentPeriodWib,
+  getTodayDateWib,
 } from '../utils/format';
+import { useModalBehavior } from '../utils/useModalBehavior';
+import ConfirmDialog from './ConfirmDialog';
 import {
   BLOOD_TYPES,
   CITIZENSHIPS,
@@ -139,9 +143,9 @@ export default function ResidentsManager({
   const [importing, setImporting] = useState(false);
 
   // Mutation state
-  const [mutationPeriod, setMutationPeriod] = useState(new Date().toISOString().slice(0, 7));
+  const [mutationPeriod, setMutationPeriod] = useState(getCurrentPeriodWib);
   const [mutationForm, setMutationForm] = useState({
-    mutation_date: new Date().toISOString().slice(0, 10),
+    mutation_date: getTodayDateWib(),
     mutation_type: 'datang',
     full_name: '',
     gender: 'L',
@@ -150,10 +154,16 @@ export default function ResidentsManager({
     notes: '',
   });
 
-  // Reset Password Modal
+  // Reset Password & Modern Confirm Modal
   const [resetTarget, setResetTarget] = useState(null);
   const [newResetPassword, setNewResetPassword] = useState('');
   const [resetting, setResetting] = useState(false);
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useModalBehavior(houseModalOpen, () => setHouseModalOpen(false));
+  useModalBehavior(Boolean(memberModalHouse), () => setMemberModalHouse(null));
+  useModalBehavior(Boolean(resetTarget), () => setResetTarget(null));
 
   const loadMembersAndMutations = useCallback(async () => {
     if (!perms.canManageHouseholds) return;
@@ -338,22 +348,20 @@ export default function ResidentsManager({
     }
   };
 
-  const handleDeleteHousehold = async (h) => {
-    if (
-      !window.confirm(
-        `Hapus unit rumah ${h.house_code} (${h.head_of_family}) beserta seluruh anggota KK di dalamnya?`
-      )
-    ) {
-      return;
-    }
-    try {
-      const { error } = await supabase.from('households').delete().eq('id', h.id);
-      if (error) throw error;
-      onNotify?.(`Unit rumah ${h.house_code} dihapus.`, 'success');
-      await Promise.all([onReloadAdmin?.(), loadMembersAndMutations()]);
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus unit rumah.', 'error');
-    }
+  const handleDeleteHousehold = (h) => {
+    setConfirmModal({
+      title: `Hapus Unit Rumah ${h.house_code}?`,
+      message: `Data unit rumah ${h.house_code} (${h.head_of_family}) akan dihapus dari sistem RT 003.`,
+      warningText:
+        'Seluruh daftar anggota Kartu Keluarga yang tertaut pada unit rumah ini juga akan ikut terhapus secara otomatis.',
+      confirmLabel: 'Ya, Hapus Rumah & KK',
+      action: async () => {
+        const { error } = await supabase.from('households').delete().eq('id', h.id);
+        if (error) throw error;
+        onNotify?.(`Unit rumah ${h.house_code} dihapus.`, 'success');
+        await Promise.all([onReloadAdmin?.(), loadMembersAndMutations()]);
+      },
+    });
   };
 
   const handleUpdateHouseholdTariff = async (householdId, occupancyStatus) => {
@@ -451,16 +459,18 @@ export default function ResidentsManager({
     }
   };
 
-  const handleDeleteMember = async (m) => {
-    if (!window.confirm(`Hapus ${m.full_name} dari daftar anggota KK?`)) return;
-    try {
-      const { error } = await supabase.from('family_members').delete().eq('id', m.id);
-      if (error) throw error;
-      onNotify?.(`${m.full_name} dihapus dari data KK.`, 'success');
-      await loadMembersAndMutations();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus anggota KK.', 'error');
-    }
+  const handleDeleteMember = (m) => {
+    setConfirmModal({
+      title: `Hapus Anggota KK?`,
+      message: `Hapus ${m.full_name} dari daftar anggota Kartu Keluarga? Statistik kependudukan Beranda akan otomatis disesuaikan.`,
+      confirmLabel: 'Ya, Hapus Anggota',
+      action: async () => {
+        const { error } = await supabase.from('family_members').delete().eq('id', m.id);
+        if (error) throw error;
+        onNotify?.(`${m.full_name} dihapus dari data KK.`, 'success');
+        await Promise.all([loadMembersAndMutations(), onRefreshPublic?.()]);
+      },
+    });
   };
 
   // CSV Import Handlers
@@ -611,18 +621,18 @@ export default function ResidentsManager({
     }
   };
 
-  const handleDeleteOfficial = async (off) => {
-    if (!window.confirm(`Hapus ${off.full_name} (${off.position}) dari susunan pengurus Beranda?`)) {
-      return;
-    }
-    try {
-      const { error } = await supabase.from('officials').delete().eq('id', off.id);
-      if (error) throw error;
-      onNotify?.('Pengurus dihapus dari daftar publik.', 'success');
-      await onRefreshPublic?.();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus pengurus.', 'error');
-    }
+  const handleDeleteOfficial = (off) => {
+    setConfirmModal({
+      title: 'Hapus dari Susunan Pengurus?',
+      message: `Hapus ${off.full_name} (${off.position}) dari tampilan Susunan Pengurus di halaman Beranda Publik?`,
+      confirmLabel: 'Ya, Hapus Pengurus',
+      action: async () => {
+        const { error } = await supabase.from('officials').delete().eq('id', off.id);
+        if (error) throw error;
+        onNotify?.('Pengurus dihapus dari daftar publik.', 'success');
+        await onRefreshPublic?.();
+      },
+    });
   };
 
   // Mutation & Sync to Beranda
@@ -647,7 +657,7 @@ export default function ResidentsManager({
         mutationForm.family_member_id &&
         (mutationForm.mutation_type === 'mati' || mutationForm.mutation_type === 'pindah');
       setMutationForm({
-        mutation_date: new Date().toISOString().slice(0, 10),
+        mutation_date: getTodayDateWib(),
         mutation_type: 'datang',
         full_name: '',
         gender: 'L',
@@ -680,7 +690,7 @@ export default function ResidentsManager({
 
   const handleSyncStatsToBeranda = async () => {
     try {
-      const periodText = formatPeriodMonth(new Date().toISOString().slice(0, 7));
+      const periodText = formatPeriodMonth(getCurrentPeriodWib());
       const { error } = await supabase
         .from('rt_profile')
         .update({
@@ -2611,6 +2621,30 @@ export default function ResidentsManager({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmModal)}
+        title={confirmModal?.title}
+        message={confirmModal?.message}
+        warningText={confirmModal?.warningText}
+        confirmLabel={confirmModal?.confirmLabel || 'Ya, Hapus'}
+        loading={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmModal(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmModal?.action) return;
+          setConfirmBusy(true);
+          try {
+            await confirmModal.action();
+            setConfirmModal(null);
+          } catch (err) {
+            onNotify?.(err.message || 'Gagal memproses tindakan.', 'error');
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

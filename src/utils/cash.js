@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { formatDate, formatPeriodMonth, formatRupiah } from './format';
+import { formatDate, formatPeriodMonth, formatRupiah, getTodayDateWib } from './format';
 
 export const INCOME_CATEGORIES = [
   'Iuran Warga',
@@ -159,7 +159,7 @@ export async function uploadCashReceipt(file, transactionDate) {
   }
 
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const period = (transactionDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+  const period = (transactionDate || getTodayDateWib()).slice(0, 7);
   const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const path = `${period}/${safeName}`;
 

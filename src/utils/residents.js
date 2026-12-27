@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { OCCUPANCY_LABELS, formatDate, formatPeriodMonth } from './format';
+import { OCCUPANCY_LABELS, formatDate, formatPeriodMonth, getTodayDateWib } from './format';
 
 export const RELIGIONS = [
   'Islam',
@@ -213,7 +213,7 @@ export function exportBukuIndukCsv(households, members, filterLabel = 'Semua') {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Buku-Induk-RT003-${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Buku-Induk-RT003-${slug}-${getTodayDateWib()}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

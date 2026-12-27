@@ -76,26 +76,34 @@ export default function FinancePage({
   };
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* Header */}
-      <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm sm:p-8">
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-          <Wallet className="h-4 w-4" />
-          <span>Keuangan Internal & Ketentuan IPL RT 003 / RW 06</span>
+    <div className="space-y-6 pb-12">
+      {/* Compact Aurora Hero Header */}
+      <section className="aurora-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-teal-800 to-emerald-900 p-6 text-white shadow-xl sm:p-8">
+        <div className="relative z-10">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-50 backdrop-blur-sm">
+            <Wallet className="h-3.5 w-3.5 text-emerald-200" />
+            <span>Keuangan Internal &amp; Ketentuan IPL RT 003 / RW 06</span>
+          </div>
+          <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Laporan Kas RT &amp; Ketentuan Iuran IPL
+          </h1>
+          <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-emerald-100/95 sm:text-sm">
+            Demi menjaga keamanan informasi internal lingkungan, saldo (Kas Tunai &amp; Rekening
+            Bank/QRIS) serta buku kas RT 003 hanya dapat diakses oleh{' '}
+            <strong className="text-white">
+              warga RT 003 yang telah login dan diverifikasi Pengurus
+            </strong>
+            . Ketentuan umum tarif IPL (ART Pasal 4) tetap disajikan secara terbuka di bagian bawah
+            halaman ini.
+          </p>
         </div>
-        <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-          Laporan Kas RT & Ketentuan Iuran IPL
-        </h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Demi menjaga keamanan informasi internal lingkungan, saldo (Kas Tunai & Rekening
-          Bank/QRIS) serta buku kas RT 003 hanya dapat diakses oleh{' '}
-          <strong>warga RT 003 yang telah login dan diverifikasi Pengurus</strong>. Ketentuan
-          umum tarif IPL (ART Pasal 4) tetap disajikan di bagian bawah halaman ini.
-        </p>
+      </section>
 
+      {/* Private Gate or Verified KPI Summary Card */}
+      <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm sm:p-7">
         {/* Private Gate or Verified KPI Cards */}
         {!user ? (
-          <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6">
             <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
                 <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
@@ -131,7 +139,7 @@ export default function FinancePage({
             </div>
           </div>
         ) : !canViewCash ? (
-          <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/80 p-6">
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-6">
             <div className="flex items-start gap-3">
               <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
                 <Clock className="h-5 w-5" />
@@ -157,7 +165,7 @@ export default function FinancePage({
             </div>
           </div>
         ) : (
-          <div className="mt-6 space-y-3">
+          <div className="space-y-3">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>Akses Terverifikasi — Warga / Pengurus RT 003</span>

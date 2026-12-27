@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { formatDate, formatPeriodMonth } from './format';
+import { formatDate, formatPeriodMonth, getTodayDateWib } from './format';
 
 export const ROMAN_MONTHS = [
   'I',
@@ -349,7 +349,7 @@ export function printOfficialLetterPdf({ letter, rtProfile, officials }) {
     officials?.find((o) => o.position.toLowerCase().includes('sekretaris'))?.full_name ||
     'Ade Septian';
 
-  const dateFormatted = formatDate(letter.letter_date || new Date().toISOString().slice(0, 10));
+  const dateFormatted = formatDate(letter.letter_date || getTodayDateWib());
   const meta = letter.extra_meta || {};
   const tpl = letter.template_type || 'surat_pengantar';
 
@@ -730,7 +730,7 @@ export function exportAgendaLettersCsv(letters) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Buku-Agenda-Surat-RT003-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Buku-Agenda-Surat-RT003-${getTodayDateWib()}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -768,7 +768,7 @@ export function printPerformanceReportPdf({ reports, periodMonth, rtProfile, off
     officials?.find((o) => o.position.toLowerCase().includes('ketua'))?.full_name ||
     'Danial Rizqy Fadilah';
   const periodUpper = formatPeriodMonth(periodMonth).toUpperCase();
-  const today = formatDate(new Date().toISOString().slice(0, 10));
+  const today = formatDate(getTodayDateWib());
 
   const rowsHtml =
     (reports || []).length === 0

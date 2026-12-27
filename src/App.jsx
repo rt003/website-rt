@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertCircle, MapPin, Phone, ShieldCheck } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { isPengurusRole } from './utils/roles';
 import { applySiteTheme, getCachedSiteTheme } from './utils/themes';
 import Navbar from './components/Navbar';
-import AuthModal from './components/AuthModal';
 import PublicHome from './components/PublicHome';
-import AnnouncementsPage from './components/AnnouncementsPage';
-import FinancePage from './components/FinancePage';
-import RegulationsPage from './components/RegulationsPage';
-import CitizenPortal from './components/CitizenPortal';
-import AdminPanel from './components/AdminPanel';
+
+const AuthModal = lazy(() => import('./components/AuthModal'));
+const AnnouncementsPage = lazy(() => import('./components/AnnouncementsPage'));
+const FinancePage = lazy(() => import('./components/FinancePage'));
+const RegulationsPage = lazy(() => import('./components/RegulationsPage'));
+const CitizenPortal = lazy(() => import('./components/CitizenPortal'));
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
 
 const VALID_TABS = new Set([
   'beranda',
@@ -29,6 +30,7 @@ function getInitialTab() {
 export default function App() {
   const [activeTab, setActiveTab] = useState(getInitialTab);
   const [authModalMode, setAuthModalMode] = useState(null);
+  const [pendingAnnouncementId, setPendingAnnouncementId] = useState(null);
   const [toast, setToast] = useState(null);
 
   const [session, setSession] = useState(null);
@@ -57,6 +59,14 @@ export default function App() {
     window.location.hash = next;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleOpenAnnouncementFromHome = useCallback(
+    (announcementId) => {
+      setPendingAnnouncementId(announcementId);
+      navigate('pengumuman');
+    },
+    [navigate]
+  );
 
   useEffect(() => {
     applySiteTheme(getCachedSiteTheme());
@@ -235,67 +245,86 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <>
-            {activeTab === 'beranda' && (
-              <PublicHome
-                rtProfile={rtProfile}
-                officials={officials}
-                announcements={announcements}
-                cashSummary={cashSummary}
-                canViewCash={canViewCash}
-                onNavigate={navigate}
-                onOpenAuth={(mode) => setAuthModalMode(mode)}
-                user={session?.user || null}
-              />
-            )}
+          <div key={activeTab} className="page-enter">
+            <Suspense
+              fallback={
+                <div className="flex min-h-[38vh] items-center justify-center">
+                  <div className="text-center">
+                    <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-emerald-200 border-t-emerald-600" />
+                    <p className="mt-2.5 text-xs font-semibold text-slate-500">
+                      Memuat halaman...
+                    </p>
+                  </div>
+                </div>
+              }
+            >
+              {activeTab === 'beranda' && (
+                <PublicHome
+                  rtProfile={rtProfile}
+                  officials={officials}
+                  announcements={announcements}
+                  cashSummary={cashSummary}
+                  canViewCash={canViewCash}
+                  onNavigate={navigate}
+                  onOpenAnnouncement={handleOpenAnnouncementFromHome}
+                  onOpenAuth={(mode) => setAuthModalMode(mode)}
+                  user={session?.user || null}
+                />
+              )}
 
-            {activeTab === 'pengumuman' && (
-              <AnnouncementsPage announcements={announcements} />
-            )}
+              {activeTab === 'pengumuman' && (
+                <AnnouncementsPage
+                  announcements={announcements}
+                  initialSelectedId={pendingAnnouncementId}
+                  onClearInitialSelected={() => setPendingAnnouncementId(null)}
+                />
+              )}
 
-            {activeTab === 'keuangan' && (
-              <FinancePage
-                rtProfile={rtProfile}
-                officials={officials}
-                cashLedger={cashLedger}
-                user={session?.user || null}
-                canViewCash={canViewCash}
-                onNavigate={navigate}
-                onOpenAuth={(mode) => setAuthModalMode(mode)}
-                onNotify={notify}
-              />
-            )}
+              {activeTab === 'keuangan' && (
+                <FinancePage
+                  rtProfile={rtProfile}
+                  officials={officials}
+                  cashLedger={cashLedger}
+                  user={session?.user || null}
+                  canViewCash={canViewCash}
+                  onNavigate={navigate}
+                  onOpenAuth={(mode) => setAuthModalMode(mode)}
+                  onNotify={notify}
+                />
+              )}
 
-            {activeTab === 'peraturan' && (
-              <RegulationsPage regulations={regulations} rtProfile={rtProfile} />
-            )}
+              {activeTab === 'peraturan' && (
+                <RegulationsPage regulations={regulations} rtProfile={rtProfile} />
+              )}
 
-            {activeTab === 'portal-warga' && (
-              <CitizenPortal
-                user={session?.user || null}
-                profile={profile}
-                rtProfile={rtProfile}
-                officials={officials}
-                onOpenAuth={(mode) => setAuthModalMode(mode)}
-                onRefreshProfile={() => fetchUserProfile(session?.user?.id)}
-                onNotify={notify}
-              />
-            )}
+              {activeTab === 'portal-warga' && (
+                <CitizenPortal
+                  user={session?.user || null}
+                  profile={profile}
+                  rtProfile={rtProfile}
+                  officials={officials}
+                  onOpenAuth={(mode) => setAuthModalMode(mode)}
+                  onRefreshProfile={() => fetchUserProfile(session?.user?.id)}
+                  onRefreshPublic={fetchPublicData}
+                  onNotify={notify}
+                />
+              )}
 
-            {activeTab === 'admin' && (
-              <AdminPanel
-                user={session?.user || null}
-                profile={profile}
-                rtProfile={rtProfile}
-                officials={officials}
-                announcements={announcements}
-                cashLedger={cashLedger}
-                cashSummary={cashSummary}
-                onRefreshPublic={refreshAllData}
-                onNotify={notify}
-              />
-            )}
-          </>
+              {activeTab === 'admin' && (
+                <AdminPanel
+                  user={session?.user || null}
+                  profile={profile}
+                  rtProfile={rtProfile}
+                  officials={officials}
+                  announcements={announcements}
+                  cashLedger={cashLedger}
+                  cashSummary={cashSummary}
+                  onRefreshPublic={refreshAllData}
+                  onNotify={notify}
+                />
+              )}
+            </Suspense>
+          </div>
         )}
       </main>
 
@@ -331,16 +360,18 @@ export default function App() {
 
       {/* Auth Modal */}
       {authModalMode && (
-        <AuthModal
-          initialMode={authModalMode}
-          onClose={() => setAuthModalMode(null)}
-          onSuccess={(msg) => {
-            notify(msg, 'success');
-            if (activeTab === 'beranda') {
-              navigate('portal-warga');
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <AuthModal
+            initialMode={authModalMode}
+            onClose={() => setAuthModalMode(null)}
+            onSuccess={(msg) => {
+              notify(msg, 'success');
+              if (activeTab === 'beranda') {
+                navigate('portal-warga');
+              }
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

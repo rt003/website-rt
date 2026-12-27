@@ -1,5 +1,5 @@
 import { Eye, ShieldAlert, CheckCircle2 } from 'lucide-react';
-import { formatDate } from '../utils/format';
+import { formatDate, getTodayDateWib } from '../utils/format';
 import {
   buildMaritalStatementParts,
   formatDeathTimeDisplay,
@@ -38,7 +38,7 @@ export default function LetterLivePreview({ letterForm, rtProfile, officials }) 
     officials?.find((o) => o.position?.toLowerCase().includes('ketua'))?.full_name ||
     'Danial Rizqy Fadilah';
 
-  const todayFormatted = formatDate(new Date().toISOString().slice(0, 10));
+  const todayFormatted = formatDate(getTodayDateWib());
 
   const birthSep = isDeathLetter ? ', ' : ' / ';
   const birthInfo =

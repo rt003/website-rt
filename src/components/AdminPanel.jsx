@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ShieldCheck,
   LayoutDashboard,
@@ -41,10 +41,12 @@ import {
   getPermissions,
   getRoleMeta,
 } from '../utils/roles';
-import CashLedgerManager from './CashLedgerManager';
-import ResidentsManager from './ResidentsManager';
-import IplBillsManager from './IplBillsManager';
-import SecretariatManager from './SecretariatManager';
+import ConfirmDialog from './ConfirmDialog';
+
+const CashLedgerManager = lazy(() => import('./CashLedgerManager'));
+const ResidentsManager = lazy(() => import('./ResidentsManager'));
+const IplBillsManager = lazy(() => import('./IplBillsManager'));
+const SecretariatManager = lazy(() => import('./SecretariatManager'));
 
 export default function AdminPanel({
   user,
@@ -69,6 +71,8 @@ export default function AdminPanel({
   const [letters, setLetters] = useState([]);
   const [reports, setReports] = useState([]);
   const [savingThemeId, setSavingThemeId] = useState(null);
+  const [annDeleteTarget, setAnnDeleteTarget] = useState(null);
+  const [deletingAnn, setDeletingAnn] = useState(false);
 
   // Forms (Statistik kependudukan kini sinkron otomatis dari tabel Warga & KK di database)
   const [rtForm, setRtForm] = useState({
@@ -249,14 +253,22 @@ export default function AdminPanel({
     }
   };
 
-  const handleDeleteAnnouncement = async (id) => {
+  const handleConfirmDeleteAnnouncement = async () => {
+    if (!annDeleteTarget) return;
+    setDeletingAnn(true);
     try {
-      const { error } = await supabase.from('announcements').delete().eq('id', id);
+      const { error } = await supabase
+        .from('announcements')
+        .delete()
+        .eq('id', annDeleteTarget.id);
       if (error) throw error;
+      setAnnDeleteTarget(null);
       await onRefreshPublic?.();
-      onNotify?.('Pengumuman dihapus.', 'success');
+      onNotify?.('Pengumuman berhasil dihapus.', 'success');
     } catch (err) {
       onNotify?.(err.message || 'Gagal menghapus pengumuman.', 'error');
+    } finally {
+      setDeletingAnn(false);
     }
   };
 
@@ -870,7 +882,7 @@ export default function AdminPanel({
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteAnnouncement(a.id)}
+                    onClick={() => setAnnDeleteTarget(a)}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                     title="Hapus"
                   >
@@ -883,67 +895,91 @@ export default function AdminPanel({
         </div>
       )}
 
-      {/* SUBTAB 3: BUKU KAS RT (Write: Bendahara & Ketua RT ONLY; Read: all pengurus) */}
-      {subTab === 'kas' && perms.canViewCashLedger && (
-        <CashLedgerManager
-          user={user}
-          perms={perms}
-          roleMeta={roleMeta}
-          rtProfile={rtProfile}
-          officials={officials}
-          cashLedger={cashLedger}
-          onRefreshPublic={onRefreshPublic}
-          onNotify={onNotify}
-        />
-      )}
+      <Suspense
+        fallback={
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs font-semibold text-slate-500 shadow-2xs">
+            Memuat modul pengurus...
+          </div>
+        }
+      >
+        {/* SUBTAB 3: BUKU KAS RT (Write: Bendahara & Ketua RT ONLY; Read: all pengurus) */}
+        {subTab === 'kas' && perms.canViewCashLedger && (
+          <CashLedgerManager
+            user={user}
+            perms={perms}
+            roleMeta={roleMeta}
+            rtProfile={rtProfile}
+            officials={officials}
+            cashLedger={cashLedger}
+            onRefreshPublic={onRefreshPublic}
+            onNotify={onNotify}
+          />
+        )}
 
-      {/* SUBTAB 4: WARGA, UNIT RUMAH, DATA KK, IMPOR CSV, MUTASI & JABATAN */}
-      {subTab === 'warga' && perms.canViewHouseholds && (
-        <ResidentsManager
-          user={user}
-          perms={perms}
-          rtProfile={rtProfile}
-          officials={officials}
-          households={households}
-          profiles={profiles}
-          onReloadAdmin={async () => {
-            await Promise.all([loadAdminData(), onRefreshPublic?.()]);
-          }}
-          onRefreshPublic={onRefreshPublic}
-          onNotify={onNotify}
-        />
-      )}
+        {/* SUBTAB 4: WARGA, UNIT RUMAH, DATA KK, IMPOR CSV, MUTASI & JABATAN */}
+        {subTab === 'warga' && perms.canViewHouseholds && (
+          <ResidentsManager
+            user={user}
+            perms={perms}
+            rtProfile={rtProfile}
+            officials={officials}
+            households={households}
+            profiles={profiles}
+            onReloadAdmin={async () => {
+              await Promise.all([loadAdminData(), onRefreshPublic?.()]);
+            }}
+            onRefreshPublic={onRefreshPublic}
+            onNotify={onNotify}
+          />
+        )}
 
-      {/* SUBTAB 5: TAGIHAN & VERIFIKASI IPL (Write: Bendahara & Ketua RT; Monitor: Sekretaris) */}
-      {subTab === 'ipl' && perms.canViewIplBills && (
-        <IplBillsManager
-          user={user}
-          perms={perms}
-          households={households}
-          bills={bills}
-          onReloadAll={async () => {
-            await Promise.all([loadAdminData(), onRefreshPublic?.()]);
-          }}
-          onNotify={onNotify}
-        />
-      )}
+        {/* SUBTAB 5: TAGIHAN & VERIFIKASI IPL (Write: Bendahara & Ketua RT; Monitor: Sekretaris) */}
+        {subTab === 'ipl' && perms.canViewIplBills && (
+          <IplBillsManager
+            user={user}
+            perms={perms}
+            households={households}
+            bills={bills}
+            onReloadAll={async () => {
+              await Promise.all([loadAdminData(), onRefreshPublic?.()]);
+            }}
+            onNotify={onNotify}
+          />
+        )}
 
-      {/* SUBTAB 6: SEKRETARIAT — PERMOHONAN SURAT, BUKU AGENDA, CETAK PDF, KINERJA & LAPORAN */}
-      {subTab === 'layanan' && (perms.canManageLetters || perms.canManageActivityReports) && (
-        <SecretariatManager
-          user={user}
-          profile={profile}
-          perms={perms}
-          rtProfile={rtProfile}
-          officials={officials}
-          households={households}
-          bills={bills}
-          letters={letters}
-          reports={reports}
-          onReloadAdmin={loadAdminData}
-          onNotify={onNotify}
-        />
-      )}
+        {/* SUBTAB 6: SEKRETARIAT — PERMOHONAN SURAT, BUKU AGENDA, CETAK PDF, KINERJA & LAPORAN */}
+        {subTab === 'layanan' && (perms.canManageLetters || perms.canManageActivityReports) && (
+          <SecretariatManager
+            user={user}
+            profile={profile}
+            perms={perms}
+            rtProfile={rtProfile}
+            officials={officials}
+            households={households}
+            bills={bills}
+            letters={letters}
+            reports={reports}
+            onReloadAdmin={loadAdminData}
+            onNotify={onNotify}
+          />
+        )}
+      </Suspense>
+
+      <ConfirmDialog
+        open={Boolean(annDeleteTarget)}
+        title="Hapus Pengumuman / Agenda?"
+        message={
+          annDeleteTarget
+            ? `Hapus publikasi "${annDeleteTarget.title}" dari halaman Pengumuman & Beranda Publik?`
+            : ''
+        }
+        confirmLabel="Ya, Hapus Publikasi"
+        loading={deletingAnn}
+        onCancel={() => {
+          if (!deletingAnn) setAnnDeleteTarget(null);
+        }}
+        onConfirm={handleConfirmDeleteAnnouncement}
+      />
     </div>
   );
 }

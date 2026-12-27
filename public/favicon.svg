@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RT 003 / RW 06">
+  <defs>
+    <linearGradient id="auroraGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f25c24" />
+      <stop offset="50%" stop-color="#d62872" />
+      <stop offset="100%" stop-color="#5b3cf0" />
+    </linearGradient>
+    <radialGradient id="glowTop" cx="82%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#auroraGrad)" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#glowTop)" />
+  <text
+    x="32"
+    y="24"
+    text-anchor="middle"
+    font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
+    font-size="11"
+    font-weight="800"
+    letter-spacing="1.2"
+    fill="#fde8d3"
+  >
+    RT
+  </text>
+  <text
+    x="32"
+    y="46"
+    text-anchor="middle"
+    font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
+    font-size="22"
+    font-weight="900"
+    fill="#ffffff"
+  >
+    003
+  </text>
+</svg>

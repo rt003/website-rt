@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Pin,
@@ -13,11 +13,27 @@ import {
   formatDate,
   formatDateTime,
 } from '../utils/format';
+import { useModalBehavior } from '../utils/useModalBehavior';
 
-export default function AnnouncementsPage({ announcements }) {
+export default function AnnouncementsPage({
+  announcements,
+  initialSelectedId = null,
+  onClearInitialSelected,
+}) {
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    if (!initialSelectedId || !announcements?.length) return;
+    const match = announcements.find((a) => a.id === initialSelectedId);
+    if (match) {
+      setSelected(match);
+      onClearInitialSelected?.();
+    }
+  }, [initialSelectedId, announcements, onClearInitialSelected]);
+
+  useModalBehavior(Boolean(selected), () => setSelected(null));
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -43,50 +59,53 @@ export default function AnnouncementsPage({ announcements }) {
 
   return (
     <div className="space-y-6 pb-12">
-      <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-              <Megaphone className="h-4 w-4" />
-              <span>Informasi Publik RT 003 / RW 06</span>
+      {/* Compact Aurora Hero Header */}
+      <section className="aurora-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-700 p-6 text-white shadow-xl sm:p-8">
+        <div className="relative z-10">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-50 backdrop-blur-sm">
+                <Megaphone className="h-3.5 w-3.5 text-emerald-200" />
+                <span>Informasi Publik RT 003 / RW 06</span>
+              </div>
+              <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Pengumuman, Surat Edaran &amp; Agenda Kegiatan
+              </h1>
+              <p className="mt-1 text-xs text-emerald-100/95 sm:text-sm">
+                Dapat diakses langsung oleh seluruh warga tanpa perlu login.
+              </p>
             </div>
-            <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-              Pengumuman, Surat Edaran & Agenda Kegiatan
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Dapat diakses langsung oleh seluruh warga tanpa perlu login.
-            </p>
+            <div className="relative w-full sm:w-76">
+              <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-white/75" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari judul atau nomor surat..."
+                className="w-full rounded-xl border border-white/25 bg-white/15 py-2 pl-9 pr-3 text-sm text-white placeholder:text-white/75 backdrop-blur-md transition focus:border-white focus:bg-white focus:text-slate-900 focus:placeholder:text-slate-400 focus:outline-none"
+              />
+            </div>
           </div>
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari judul atau nomor surat..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-100"
-            />
-          </div>
-        </div>
 
-        {/* Category Pills */}
-        <div className="mt-5 flex flex-wrap gap-2">
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCategory(c.id)}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
-                category === c.id
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
+          {/* Frosted Glass Category Pills */}
+          <div className="mt-5 flex flex-wrap gap-2">
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCategory(c.id)}
+                className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                  category === c.id
+                    ? 'bg-white text-emerald-900 shadow-md'
+                    : 'border border-white/20 bg-white/10 text-white/90 backdrop-blur-xs hover:bg-white/20'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
@@ -160,8 +179,16 @@ export default function AnnouncementsPage({ announcements }) {
 
       {/* Detail Modal */}
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelected(null)}
+          className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="modal-panel-enter max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <span

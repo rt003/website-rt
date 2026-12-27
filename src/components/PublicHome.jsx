@@ -12,6 +12,9 @@ import {
   FileText,
   MessageCircle,
   CheckCircle2,
+  UserCheck,
+  HeartHandshake,
+  Sparkles,
 } from 'lucide-react';
 import {
   ANNOUNCEMENT_CATEGORY_META,
@@ -20,6 +23,39 @@ import {
   formatWhatsAppLink,
 } from '../utils/format';
 
+const OFFICIAL_CARD_PALETTES = [
+  {
+    header: 'from-[#e25728] via-[#d2386c] to-[#9b2c86]',
+    avatar: 'from-[#e25728] to-[#c92f68]',
+    pill: 'bg-rose-50 text-rose-800 ring-rose-200/80',
+  },
+  {
+    header: 'from-[#6336c4] via-[#4f46e5] to-[#3b5bdb]',
+    avatar: 'from-[#6336c4] to-[#4338ca]',
+    pill: 'bg-indigo-50 text-indigo-800 ring-indigo-200/80',
+  },
+  {
+    header: 'from-[#1f8a65] via-[#177e7a] to-[#1e6a82]',
+    avatar: 'from-[#1f8a65] to-[#166d6b]',
+    pill: 'bg-emerald-50 text-emerald-800 ring-emerald-200/80',
+  },
+  {
+    header: 'from-[#c72c6c] via-[#9c2b8c] to-[#6b34b8]',
+    avatar: 'from-[#c72c6c] to-[#7a2ea6]',
+    pill: 'bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200/80',
+  },
+];
+
+function getPersonInitials(name = '') {
+  const words = String(name)
+    .trim()
+    .split(/\s+/)
+    .filter((w) => /^[A-Za-z]/.test(w));
+  if (words.length === 0) return 'RT';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
 export default function PublicHome({
   rtProfile,
   officials,
@@ -27,10 +63,15 @@ export default function PublicHome({
   cashSummary,
   canViewCash,
   onNavigate,
+  onOpenAnnouncement,
   onOpenAuth,
   user,
 }) {
-  const totalPopulation = (rtProfile?.total_male || 0) + (rtProfile?.total_female || 0);
+  const maleCount = rtProfile?.total_male ?? 0;
+  const femaleCount = rtProfile?.total_female ?? 0;
+  const totalPopulation = maleCount + femaleCount;
+  const malePct = totalPopulation > 0 ? Math.round((maleCount / totalPopulation) * 100) : 50;
+  const femalePct = totalPopulation > 0 ? 100 - malePct : 50;
   const topAnnouncements = announcements.slice(0, 3);
 
   return (
@@ -159,44 +200,98 @@ export default function PublicHome({
         </div>
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <Home className="h-5 w-5" />
+          <div className="group relative overflow-hidden rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-amber-500 to-rose-500" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-200/70">
+                <Home className="h-5 w-5" />
+              </div>
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700">
+                Unit Aktif
+              </span>
             </div>
-            <p className="mt-4 text-3xl font-extrabold text-slate-900">
+            <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">
               {rtProfile?.total_kk ?? 0}
             </p>
-            <p className="text-sm font-medium text-slate-500">Kepala Keluarga (KK)</p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-600">Kepala Keluarga (KK)</p>
           </div>
 
-          <div className="rounded-2xl border border-teal-100 bg-white p-5 shadow-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
-              <Users className="h-5 w-5" />
+          <div className="group relative overflow-hidden rounded-2xl border border-teal-100 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-emerald-600 to-teal-500" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70">
+                <Users className="h-5 w-5" />
+              </div>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                Total Jiwa
+              </span>
             </div>
-            <p className="mt-4 text-3xl font-extrabold text-slate-900">{totalPopulation}</p>
-            <p className="text-sm font-medium text-slate-500">Total Penduduk (Jiwa)</p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
-              <Users className="h-5 w-5" />
-            </div>
-            <p className="mt-4 text-3xl font-extrabold text-slate-900">
-              {rtProfile?.total_male ?? 0}
+            <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">
+              {totalPopulation}
             </p>
-            <p className="text-sm font-medium text-slate-500">Warga Laki-laki</p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-600">Total Penduduk Aktif</p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <Users className="h-5 w-5" />
+          <div className="group relative overflow-hidden rounded-2xl border border-sky-100 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-sky-500 to-indigo-600" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-200/70">
+                <UserCheck className="h-5 w-5" />
+              </div>
+              {totalPopulation > 0 && (
+                <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[10px] font-extrabold text-sky-700">
+                  {malePct}%
+                </span>
+              )}
             </div>
-            <p className="mt-4 text-3xl font-extrabold text-slate-900">
-              {rtProfile?.total_female ?? 0}
+            <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">
+              {maleCount}
             </p>
-            <p className="text-sm font-medium text-slate-500">Warga Perempuan</p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-600">Warga Laki-laki</p>
+          </div>
+
+          <div className="group relative overflow-hidden rounded-2xl border border-teal-100 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-teal-500 to-pink-500" />
+            <div className="flex items-center justify-between">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-200/70">
+                <HeartHandshake className="h-5 w-5" />
+              </div>
+              {totalPopulation > 0 && (
+                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[10px] font-extrabold text-teal-700">
+                  {femalePct}%
+                </span>
+              )}
+            </div>
+            <p className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">
+              {femaleCount}
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-600">Warga Perempuan</p>
           </div>
         </div>
+
+        {/* Visual Gender Distribution Bar */}
+        {totalPopulation > 0 && (
+          <div className="mt-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-2xs">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-sky-700">
+                Laki-laki: {maleCount} jiwa ({malePct}%)
+              </span>
+              <span className="text-teal-700">
+                Perempuan: {femaleCount} jiwa ({femalePct}%)
+              </span>
+            </div>
+            <div className="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full bg-gradient-to-r from-sky-500 to-indigo-600 transition-all duration-500"
+                style={{ width: `${malePct}%` }}
+              />
+              <div
+                className="h-full bg-gradient-to-r from-teal-500 to-pink-500 transition-all duration-500"
+                style={{ width: `${femalePct}%` }}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Public vs Private Access Clarity Banner */}
@@ -261,8 +356,12 @@ export default function PublicHome({
               return (
                 <article
                   key={item.id}
-                  onClick={() => onNavigate('pengumuman')}
-                  className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
+                  onClick={() =>
+                    onOpenAnnouncement
+                      ? onOpenAnnouncement(item.id)
+                      : onNavigate('pengumuman')
+                  }
+                  className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-md"
                 >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -317,42 +416,62 @@ export default function PublicHome({
           </p>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {officials.map((off) => {
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {officials.map((off, idx) => {
             const wa = formatWhatsAppLink(off.phone);
+            const palette = OFFICIAL_CARD_PALETTES[idx % OFFICIAL_CARD_PALETTES.length];
+            const initials = getPersonInitials(off.full_name);
             return (
               <div
                 key={off.id}
-                className="flex flex-col justify-between rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm"
+                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
               >
                 <div>
-                  <span className="inline-block rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
-                    {off.position}
-                  </span>
-                  <h3 className="mt-3 text-base font-extrabold text-slate-900">
-                    {off.full_name}
-                  </h3>
-                  <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                    <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-                    {off.house_address}
-                  </p>
+                  {/* Colorful Header Band + Overlapping Initials Avatar */}
+                  <div
+                    className={`relative h-16 bg-gradient-to-r ${palette.header} px-4 pt-3`}
+                  >
+                    <Sparkles className="absolute right-3.5 top-3.5 h-4 w-4 text-white/45 transition group-hover:rotate-12 group-hover:text-white/75" />
+                    <div
+                      className={`absolute -bottom-7 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white bg-gradient-to-br ${palette.avatar} text-base font-extrabold tracking-tight text-white shadow-md`}
+                    >
+                      {initials}
+                    </div>
+                  </div>
+
+                  <div className="px-5 pb-4 pt-9 text-center">
+                    <span
+                      className={`inline-block rounded-full px-3 py-0.5 text-[11px] font-extrabold ring-1 ${palette.pill}`}
+                    >
+                      {off.position}
+                    </span>
+                    <h3 className="mt-2.5 text-base font-extrabold text-slate-900">
+                      {off.full_name}
+                    </h3>
+                    <p className="mt-1 inline-flex items-center justify-center gap-1 text-xs font-medium text-slate-500">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span>{off.house_address}</span>
+                    </p>
+                  </div>
                 </div>
 
-                {wa ? (
-                  <a
-                    href={wa}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-600 hover:text-white"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    <span>Hubungi via WhatsApp</span>
-                  </a>
-                ) : (
-                  <div className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-center text-xs font-medium text-slate-500">
-                    Koordinasi via Sekretariat RT
-                  </div>
-                )}
+                <div className="border-t border-slate-100 px-4 py-3">
+                  {wa ? (
+                    <a
+                      href={wa}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-600 hover:text-white"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Hubungi via WhatsApp</span>
+                    </a>
+                  ) : (
+                    <div className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-slate-500">
+                      Koordinasi via Sekretariat RT
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}

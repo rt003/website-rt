@@ -7,11 +7,50 @@ export function formatRupiah(amount) {
   }).format(num);
 }
 
+/**
+ * Returns YYYY-MM-DD strictly in Asia/Jakarta (WIB, UTC+7),
+ * avoiding 00:00–06:59 WIB rolling back to yesterday's UTC date.
+ */
+export function getTodayDateWib() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback below
+  }
+  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export function getCurrentPeriodWib() {
+  return getTodayDateWib().slice(0, 7);
+}
+
 export function formatDate(dateString) {
   if (!dateString) return '-';
-  const d = new Date(dateString);
+  const raw = String(dateString).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, day] = raw.split('-').map(Number);
+    const localDate = new Date(y, m - 1, day);
+    if (!Number.isNaN(localDate.getTime())) {
+      return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(localDate);
+    }
+  }
+  const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return dateString;
   return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -23,6 +62,7 @@ export function formatDateTime(dateString) {
   const d = new Date(dateString);
   if (Number.isNaN(d.getTime())) return dateString;
   return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
     weekday: 'long',
     day: 'numeric',
     month: 'long',

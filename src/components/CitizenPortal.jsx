@@ -93,6 +93,7 @@ export default function CitizenPortal({
   officials,
   onOpenAuth,
   onRefreshProfile,
+  onRefreshPublic,
   onNotify,
 }) {
   const perms = getPermissions(profile?.role);
@@ -457,7 +458,7 @@ export default function CitizenPortal({
         await onRefreshProfile?.();
         onNotify?.('Data rumah / KK berhasil didaftarkan ke akun Anda.', 'success');
       }
-      await loadPrivateData();
+      await Promise.all([loadPrivateData(), onRefreshPublic?.()]);
     } catch (err) {
       onNotify?.(err.message || 'Gagal menyimpan data rumah.', 'error');
     }
@@ -542,7 +543,7 @@ export default function CitizenPortal({
 
       setMemberModalOpen(false);
       setEditingMemberId(null);
-      await loadPrivateData();
+      await Promise.all([loadPrivateData(), onRefreshPublic?.()]);
     } catch (err) {
       onNotify?.(err.message || 'Gagal menyimpan data anggota KK.', 'error');
     }
@@ -581,7 +582,7 @@ export default function CitizenPortal({
       const { error } = await supabase.from('family_members').delete().eq('id', id);
       if (error) throw error;
       onNotify?.('Anggota keluarga dihapus.', 'success');
-      await loadPrivateData();
+      await Promise.all([loadPrivateData(), onRefreshPublic?.()]);
     } catch (err) {
       onNotify?.(err.message || 'Gagal menghapus anggota.', 'error');
     }

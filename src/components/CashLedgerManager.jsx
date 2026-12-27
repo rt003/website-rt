@@ -16,7 +16,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { formatDate, formatPeriodMonth, formatRupiah } from '../utils/format';
+import { formatDate, formatPeriodMonth, formatRupiah, getTodayDateWib } from '../utils/format';
 import {
   ACCOUNT_META,
   computeCategoryBreakdown,
@@ -46,7 +46,7 @@ export default function CashLedgerManager({
   const [receiptFile, setReceiptFile] = useState(null);
 
   const [form, setForm] = useState({
-    transaction_date: new Date().toISOString().slice(0, 10),
+    transaction_date: getTodayDateWib(),
     type: 'pemasukan',
     account_type: 'rekening_bank',
     category: 'Iuran Warga',
@@ -87,7 +87,7 @@ export default function CashLedgerManager({
     setReceiptFile(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     setForm({
-      transaction_date: new Date().toISOString().slice(0, 10),
+      transaction_date: getTodayDateWib(),
       type: nextType,
       account_type: 'rekening_bank',
       category: getCategoriesForType(nextType)[0],
@@ -108,7 +108,7 @@ export default function CashLedgerManager({
   const handlePresetOpeningBalance = (accType) => {
     setEditingRow(null);
     setForm({
-      transaction_date: new Date().toISOString().slice(0, 10),
+      transaction_date: getTodayDateWib(),
       type: 'pemasukan',
       account_type: accType,
       category: 'Pemasukan Lainnya',

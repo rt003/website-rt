@@ -17,6 +17,7 @@ import {
   formatLoginEmailFromIdentifier,
   invokeResidentAuth,
 } from '../utils/residents';
+import { useModalBehavior } from '../utils/useModalBehavior';
 
 export default function AuthModal({ initialMode = 'login', onClose, onSuccess }) {
   // 'login' | 'activate' | 'register_email'
@@ -41,6 +42,8 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  useModalBehavior(true, loading ? undefined : onClose);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -143,8 +146,18 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={() => {
+        if (!loading) onClose?.();
+      }}
+      className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="modal-panel-enter relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl"
+      >
         {/* Header */}
         <div className="bg-gradient-to-r from-emerald-700 to-teal-700 px-6 py-5 text-white">
           <button

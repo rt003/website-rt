@@ -28,6 +28,7 @@ import {
   formatPeriodMonth,
   formatRupiah,
   formatWhatsAppLink,
+  getCurrentPeriodWib,
 } from '../utils/format';
 import { IPL_PAYER_LABELS } from '../utils/residents';
 import {
@@ -36,6 +37,8 @@ import {
   removeOfficialQrisImage,
   uploadOfficialQrisImage,
 } from '../utils/payment';
+import { useModalBehavior } from '../utils/useModalBehavior';
+import ConfirmDialog from './ConfirmDialog';
 
 function addMonthsToPeriod(periodStr, offsetMonths) {
   const [y, m] = periodStr.split('-').map(Number);
@@ -54,10 +57,12 @@ export default function IplBillsManager({
   onNotify,
 }) {
   const [innerTab, setInnerTab] = useState('tagihan');
-  const [bulkPeriod, setBulkPeriod] = useState(new Date().toISOString().slice(0, 7));
+  const [bulkPeriod, setBulkPeriod] = useState(getCurrentPeriodWib);
   const [search, setSearch] = useState('');
   const [periodFilter, setPeriodFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   // Private Payment Channel Config (Bank Account & Official QRIS — verified RT 003 only)
   const canManagePaymentChannel = Boolean(perms.canEditBankInfo || perms.canEditRtProfile);
@@ -172,23 +177,26 @@ export default function IplBillsManager({
     }
   };
 
-  const handleRemoveQrisFile = async () => {
+  const handleRemoveQrisFile = () => {
     if (!paymentForm.qris_image_path) return;
-    if (!window.confirm('Hapus gambar QRIS resmi dari Portal Warga?')) return;
-    try {
-      const oldPath = paymentForm.qris_image_path;
-      const { error } = await supabase
-        .from('rt_payment_channels')
-        .update({ qris_image_path: null, updated_by: user?.id || null })
-        .eq('id', 1);
-      if (error) throw error;
-      await removeOfficialQrisImage(oldPath).catch(() => {});
-      setPaymentForm((prev) => ({ ...prev, qris_image_path: null }));
-      setQrisPreviewUrl(null);
-      onNotify?.('Gambar QRIS berhasil dihapus.', 'success');
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus gambar QRIS.', 'error');
-    }
+    setConfirmModal({
+      title: 'Hapus Gambar QRIS Resmi?',
+      message:
+        'Gambar QRIS akan dilepas dari tampilan Portal Warga → Iuran IPL Saya hingga Anda mengunggah gambar QRIS baru.',
+      confirmLabel: 'Ya, Hapus QRIS',
+      action: async () => {
+        const oldPath = paymentForm.qris_image_path;
+        const { error } = await supabase
+          .from('rt_payment_channels')
+          .update({ qris_image_path: null, updated_by: user?.id || null })
+          .eq('id', 1);
+        if (error) throw error;
+        await removeOfficialQrisImage(oldPath).catch(() => {});
+        setPaymentForm((prev) => ({ ...prev, qris_image_path: null }));
+        setQrisPreviewUrl(null);
+        onNotify?.('Gambar QRIS berhasil dihapus.', 'success');
+      },
+    });
   };
 
   // Edit Bill Modal
@@ -207,7 +215,7 @@ export default function IplBillsManager({
   const [rapelOpen, setRapelOpen] = useState(false);
   const [rapelForm, setRapelForm] = useState({
     household_id: '',
-    start_period: new Date().toISOString().slice(0, 7),
+    start_period: getCurrentPeriodWib(),
     months_count: 1,
     amount_per_month: '',
     initial_status: 'belum_bayar',
@@ -216,6 +224,9 @@ export default function IplBillsManager({
     admin_notes: '',
   });
   const [savingRapel, setSavingRapel] = useState(false);
+
+  useModalBehavior(Boolean(editingBill), () => setEditingBill(null));
+  useModalBehavior(rapelOpen, () => setRapelOpen(false));
 
   const houseById = useMemo(
     () => new Map((households || []).map((h) => [h.id, h])),
@@ -323,7 +334,7 @@ export default function IplBillsManager({
     const firstHouse = households[0] || null;
     setRapelForm({
       household_id: firstHouse?.id || '',
-      start_period: new Date().toISOString().slice(0, 7),
+      start_period: getCurrentPeriodWib(),
       months_count: 1,
       amount_per_month: firstHouse ? String(firstHouse.monthly_ipl_tariff || 100000) : '100000',
       initial_status: 'belum_bayar',
@@ -473,37 +484,29 @@ export default function IplBillsManager({
   };
 
   // Delete Bill
-  const handleDeleteBill = async (bill) => {
+  const handleDeleteBill = (bill) => {
     const houseLabel = bill.households?.house_code || 'unit ini';
     const periodLabel = formatPeriodMonth(bill.period_month);
-    const extraWarning =
-      bill.status === 'lunas'
-        ? '\n\nPERHATIAN: Tagihan ini berstatus LUNAS. Menghapusnya juga akan otomatis menghapus pemasukan Iuran Warga terkait di Buku Kas RT!'
-        : '';
-
-    if (
-      !window.confirm(
-        `Hapus tagihan IPL ${houseLabel} periode ${periodLabel} (${formatRupiah(
-          bill.amount
-        )})?${extraWarning}`
-      )
-    ) {
-      return;
-    }
-
-    try {
-      const { error } = await supabase.from('ipl_bills').delete().eq('id', bill.id);
-      if (error) throw error;
-      onNotify?.(
+    setConfirmModal({
+      title: `Hapus Tagihan IPL ${houseLabel}?`,
+      message: `Tagihan periode ${periodLabel} sebesar ${formatRupiah(bill.amount)} akan dihapus secara permanen.`,
+      warningText:
         bill.status === 'lunas'
-          ? `Tagihan ${houseLabel} (${periodLabel}) dihapus & Buku Kas RT otomatis disesuaikan.`
-          : `Tagihan ${houseLabel} (${periodLabel}) berhasil dihapus.`,
-        'success'
-      );
-      await onReloadAll?.();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus tagihan IPL.', 'error');
-    }
+          ? 'Tagihan ini berstatus LUNAS. Menghapusnya juga akan otomatis menghapus pemasukan Iuran Warga terkait di Buku Kas RT!'
+          : null,
+      confirmLabel: 'Ya, Hapus Tagihan',
+      action: async () => {
+        const { error } = await supabase.from('ipl_bills').delete().eq('id', bill.id);
+        if (error) throw error;
+        onNotify?.(
+          bill.status === 'lunas'
+            ? `Tagihan ${houseLabel} (${periodLabel}) dihapus & Buku Kas RT otomatis disesuaikan.`
+            : `Tagihan ${houseLabel} (${periodLabel}) berhasil dihapus.`,
+          'success'
+        );
+        await onReloadAll?.();
+      },
+    });
   };
 
   // Build WhatsApp Reminder URL (automatically picks Owner phone if ipl_payer === 'pemilik')
@@ -1581,6 +1584,30 @@ export default function IplBillsManager({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmModal)}
+        title={confirmModal?.title}
+        message={confirmModal?.message}
+        warningText={confirmModal?.warningText}
+        confirmLabel={confirmModal?.confirmLabel || 'Ya, Hapus'}
+        loading={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmModal(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmModal?.action) return;
+          setConfirmBusy(true);
+          try {
+            await confirmModal.action();
+            setConfirmModal(null);
+          } catch (err) {
+            onNotify?.(err.message || 'Gagal memproses tindakan.', 'error');
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

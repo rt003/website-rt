@@ -35,7 +35,11 @@ import {
   formatDateTime,
   formatPeriodMonth,
   formatWhatsAppLink,
+  getCurrentPeriodWib,
+  getTodayDateWib,
 } from '../utils/format';
+import { useModalBehavior } from '../utils/useModalBehavior';
+import ConfirmDialog from './ConfirmDialog';
 import { maskNik, openKkDocument } from '../utils/residents';
 import { getRoleMeta } from '../utils/roles';
 import {
@@ -57,7 +61,7 @@ import {
 
 const EMPTY_OFFICIAL_LETTER = {
   template_type: 'surat_pengantar',
-  letter_date: new Date().toISOString().slice(0, 10),
+  letter_date: getTodayDateWib(),
   letter_number: '',
   subject: '',
   recipient_name: '',
@@ -122,13 +126,18 @@ export default function SecretariatManager({
   const [savingLetter, setSavingLetter] = useState(false);
 
   // Performance Report State
-  const [perfPeriod, setPerfPeriod] = useState(new Date().toISOString().slice(0, 7));
+  const [perfPeriod, setPerfPeriod] = useState(getCurrentPeriodWib);
   const [perfForm, setPerfForm] = useState({
-    activity_date: new Date().toISOString().slice(0, 10),
+    activity_date: getTodayDateWib(),
     description: '',
     location: 'Jl. Gitar / Lingkungan RT 003',
     notes: '',
   });
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useModalBehavior(offsetModalOpen, () => setOffsetModalOpen(false));
+  useModalBehavior(letterModalOpen, () => setLetterModalOpen(false));
 
   // Resident Reports Filter
   const [reportStatusFilter, setReportStatusFilter] = useState('all');
@@ -260,8 +269,8 @@ export default function SecretariatManager({
   const suggestNumberForRequest = (req) => {
     const tpl = inferTemplateFromRequestType(req.letter_type);
     const code = LETTER_TEMPLATE_META[tpl]?.code || 'SP';
-    const today = new Date().toISOString().slice(0, 10);
-    const year = new Date().getFullYear();
+    const today = getTodayDateWib();
+    const year = Number(today.slice(0, 4));
     const seq = getNextSequenceForCode(officialLetters, code, year, numberOffsetsByYear);
     return buildOfficialLetterNumber(code, seq, today);
   };
@@ -320,7 +329,7 @@ export default function SecretariatManager({
 
     return {
       template_type: tpl,
-      letter_date: new Date().toISOString().slice(0, 10),
+      letter_date: getTodayDateWib(),
       letter_number: overrideNumber || req.letter_number || suggestNumberForRequest(req),
       subject: req.letter_type,
       recipient_name: req.applicant_name || matchedMember?.full_name || '-',
@@ -439,7 +448,7 @@ export default function SecretariatManager({
 
   // Open Official Letter Create / Edit Modal
   const openNewOfficialLetter = (tpl = 'surat_pengantar') => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getTodayDateWib();
     const code = LETTER_TEMPLATE_META[tpl]?.code || 'SP';
     const seq = getNextSequenceForCode(
       officialLetters,
@@ -606,18 +615,18 @@ export default function SecretariatManager({
     }
   };
 
-  const handleDeleteOfficialLetter = async (l) => {
-    if (!window.confirm(`Hapus surat ${l.letter_number} (${l.subject}) dari Buku Agenda?`)) {
-      return;
-    }
-    try {
-      const { error } = await supabase.from('official_letters').delete().eq('id', l.id);
-      if (error) throw error;
-      onNotify?.('Surat dihapus dari Buku Agenda.', 'success');
-      await loadSecretariatData();
-    } catch (err) {
-      onNotify?.(err.message || 'Gagal menghapus surat.', 'error');
-    }
+  const handleDeleteOfficialLetter = (l) => {
+    setConfirmModal({
+      title: 'Hapus Surat dari Buku Agenda?',
+      message: `Hapus arsip surat nomor ${l.letter_number} (${l.subject}) secara permanen dari Buku Agenda Surat Keluar RT 003?`,
+      confirmLabel: 'Ya, Hapus Arsip Surat',
+      action: async () => {
+        const { error } = await supabase.from('official_letters').delete().eq('id', l.id);
+        if (error) throw error;
+        onNotify?.('Surat dihapus dari Buku Agenda.', 'success');
+        await loadSecretariatData();
+      },
+    });
   };
 
   // Performance Report CRUD
@@ -634,7 +643,7 @@ export default function SecretariatManager({
       });
       if (error) throw error;
       setPerfForm({
-        activity_date: new Date().toISOString().slice(0, 10),
+        activity_date: getTodayDateWib(),
         description: '',
         location: 'Jl. Gitar / Lingkungan RT 003',
         notes: '',
@@ -2047,6 +2056,29 @@ export default function SecretariatManager({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmModal)}
+        title={confirmModal?.title}
+        message={confirmModal?.message}
+        confirmLabel={confirmModal?.confirmLabel || 'Ya, Hapus'}
+        loading={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmModal(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmModal?.action) return;
+          setConfirmBusy(true);
+          try {
+            await confirmModal.action();
+            setConfirmModal(null);
+          } catch (err) {
+            onNotify?.(err.message || 'Gagal menghapus surat.', 'error');
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }
